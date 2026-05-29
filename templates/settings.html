@@ -86,9 +86,15 @@
   {% endif %}
 
   {% if debug_timer %}
-  <form method="post" action="/configuracoes/personagem/subir-nivel" style="margin-top:16px">
-    <button class="btn btn-sm" type="submit" title="Ferramenta de teste">+5 niveis (debug)</button>
-  </form>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+    <form method="post" action="/configuracoes/personagem/subir-nivel" style="margin:0">
+      <button class="btn btn-sm" type="submit" title="Ferramenta de teste">+5 niveis (debug)</button>
+    </form>
+    <form method="post" action="{{ url_for('settings.debug_grant_materials') }}" style="margin:0">
+      <button class="btn btn-sm" type="submit"
+        title="Da 20 de cada material do jogo p/ testar a forja">+20 de cada material (debug)</button>
+    </form>
+  </div>
   {% endif %}
 </div>
 {% endif %}

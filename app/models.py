@@ -153,18 +153,51 @@ class CharacterInventory(db.Model):
     )
 
 
+class BaseTemplate(db.Model):
+    """Catalogo de bases forjaveis (camada de *flavor* do D&D 5.5 2024).
+
+    Separa o 'o que e o item' (dano/CA/tags, especifico de cada arma) do 'o que
+    custa forjar' (materiais/tier, generico — fica no Recipe). Um Item forjado
+    aponta para o BaseTemplate e herda dele as Propriedades/Maestrias e o dano/CA.
+    """
+    __tablename__ = "base_templates"
+    id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(20), nullable=False)              # arma|armadura|escudo
+    name = db.Column(db.String(120), nullable=False, index=True) # nome de catalogo (com glosa)
+    name_clean = db.Column(db.String(120))                       # nome-nucleo p/ o naming adjetival
+    gender = db.Column(db.String(1), default="m")                # f|m (concordancia do adjetivo)
+    # arma: simples_corpo|simples_dist|marcial_corpo|marcial_dist
+    # armadura: leve|media|pesada ; escudo: escudo
+    category = db.Column(db.String(30))
+    damage = db.Column(db.String(20))                            # "1d8" (so armas)
+    damage_type = db.Column(db.String(20))                       # Cort|Perf|Conc|Fogo (so armas)
+    armor_class = db.Column(db.String(20))                       # "11 + Des" / "16" (armaduras/escudo)
+    properties = db.Column(db.Text)                              # tags CSV (Propriedades)
+    masteries = db.Column(db.Text)                               # Maestrias (so armas)
+    str_req = db.Column(db.Integer, default=0)                   # Forca minima (armaduras pesadas)
+    stealth_disadv = db.Column(db.Boolean, default=False)        # desvantagem em Furtividade
+    price = db.Column(db.String(40))                             # preco de referencia ("15 PO")
+    source = db.Column(db.String(60))
+
+
 class Item(db.Model):
     __tablename__ = "items"
     id = db.Column(db.Integer, primary_key=True)
     owner_character_id = db.Column(db.Integer, db.ForeignKey("characters.id"), nullable=False)
     name_generated = db.Column(db.String(200), nullable=False)
+    base_template_id = db.Column(db.Integer, db.ForeignKey("base_templates.id"))  # base de catalogo (dano/CA/tags)
     base_type = db.Column(db.String(60))
     tier = db.Column(db.Integer)
     rarity = db.Column(db.String(40))
     family = db.Column(db.String(40))
+    # os 3 materiais usados na forja (o "feito de") — gravados p/ exibir sempre os 3
+    neutral_material_id = db.Column(db.Integer, db.ForeignKey("materials.id"))
+    specific_material_id = db.Column(db.Integer, db.ForeignKey("materials.id"))
+    reagent_material_id = db.Column(db.Integer, db.ForeignKey("materials.id"))
     element_id = db.Column(db.Integer, db.ForeignKey("elements.id"))
     enchantment_id = db.Column(db.Integer, db.ForeignKey("enchantments.id"))
     enchant_level = db.Column(db.Integer, default=0)
+    enchant_json = db.Column(db.Text)   # build dos 3 slots do encantamento (bonus/dano-resist/efeito + flavor)
     gold_value = db.Column(db.Integer, default=0)
     status = db.Column(db.String(20), default="cru")             # cru|encantado
     crafted_by = db.Column(db.Integer, db.ForeignKey("characters.id"))
@@ -173,6 +206,77 @@ class Item(db.Model):
     element = db.relationship("Element")
     enchantment = db.relationship("Enchantment")
     owner = db.relationship("Character", foreign_keys=[owner_character_id])
+    base_template = db.relationship("BaseTemplate")
+    neutral_material = db.relationship("Material", foreign_keys=[neutral_material_id])
+    specific_material = db.relationship("Material", foreign_keys=[specific_material_id])
+    reagent_material = db.relationship("Material", foreign_keys=[reagent_material_id])
+
+    def made_of(self):
+        """Os 3 materiais usados na forja (o 'feito de'), p/ exibir no inventario.
+
+        Lista SEMPRE todos os materiais gravados — nao esconde os 'sem graca' (era
+        esse o bug: o Ferro Negro, sem elemento/efeito, sumia da exibicao). Cada
+        material vem com papel, elemento (se != Normal), afinidade (familia) e
+        efeito pratico (se houver).
+        """
+        kind = self.base_template.kind if self.base_template else None
+        roles = (("metal", self.neutral_material),
+                 ("material", self.specific_material),
+                 ("reagente", self.reagent_material))
+        out = []
+        for label, mat in roles:
+            if mat is None:
+                continue
+            eff = (mat.weapon_effect if kind == "arma" else mat.armor_effect) or ""
+            elem = mat.element.name if mat.element and (mat.element.name or "").lower() != "normal" else None
+            aff = (mat.affinity_raw or "").strip()
+            out.append({
+                "name": mat.name,
+                "role": label,
+                "element": elem,
+                "affinity": aff if aff and aff != "-" else None,
+                "effect": eff if len(eff) > 1 and eff.upper() not in ("N/A", "NA") else None,
+            })
+        return out
+
+    def enchant_summary(self):
+        """Linhas legiveis dos 3 slots do encantamento + flavor, p/ o inventario.
+
+        Le `enchant_json` (gravado em _complete_enchant). Devolve dict {lines, attunement,
+        points, flavor} ou None se o item nao for encantado.
+        """
+        import json as _json
+        if not self.enchant_json:
+            return None
+        try:
+            d = _json.loads(self.enchant_json)
+        except (ValueError, TypeError):
+            return None
+        from app.services import enchant_data
+        lines = []
+        if d.get("bonus"):
+            blabel = "acerto e dano" if self.base_type == "arma" else "CA"
+            lines.append(f"+{d['bonus']} de {blabel}")
+        dkey = d.get("defensive")
+        if dkey:
+            df = enchant_data.defensive_for(dkey)
+            if df:
+                lines.append(df["name"])
+        if d.get("dice"):
+            lines.append(f"+{d['dice']}d6 de {d.get('dice_element', '')}")
+        if d.get("resist"):
+            lines.append(f"Resistencia a {d.get('resist_element', '')}")
+        if d.get("evasion"):
+            lines.append("Evasao de Magia")
+        circle = d.get("spell_circle")
+        if circle is not None and d.get("spell_element"):
+            sp = enchant_data.spell_for(d["spell_element"])
+            if sp:
+                lines.append(f"{sp[0]} ({d['spell_element']}, "
+                             f"{enchant_data.CIRCLE_LABEL.get(int(circle), '?')})")
+        return {"lines": lines, "attunement": d.get("attunement"),
+                "points": d.get("points", 0), "flavor": d.get("flavor", ""),
+                "elements": d.get("elements", [])}
 
 
 class Job(db.Model):

@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Forjar {{ base.name }} - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <p class="muted"><a href="{{ url_for('work.profession', key=prof.key) }}">&larr; {{ prof.name }}</a></p>
+  <h1>Forjar: {{ base.name }}</h1>
+  <p class="lead">
+    Escolha <strong>qual</strong> material (do tier {{ tier }}) entra em cada papel.
+    As tags dos tres materiais sao <strong>somadas</strong> no item forjado.
+  </p>
+
+  <div class="card" style="margin:16px 0;">
+    <p>
+      <span class="chip">{{ base.kind }}</span>
+      {% if base.kind == "arma" %}<strong>{{ base.damage or '&mdash;'|safe }}</strong> {{ base.damage_type or '' }}
+      {% else %}<strong>CA {{ base.armor_class or '&mdash;'|safe }}</strong>{% endif %}
+      &middot; Tier {{ tier }} &middot; Insumos: <span class="gold">{{ insumos_cost }}</span> gold
+    </p>
+    {% if base.properties %}<p class="muted">Propriedades: {{ base.properties }}</p>{% endif %}
+    {% if base.masteries %}<p class="muted">Maestrias: {{ base.masteries }}</p>{% endif %}
+  </div>
+
+  {% set role_labels = {"neutro": "Metal (neutro)", "especifico": "Material (especifico)", "reagente": "Reagente"} %}
+  {% set role_field = {"neutro": "neutral_id", "especifico": "specific_id", "reagente": "reagent_id"} %}
+  {% set ns = namespace(blocked=false) %}
+
+  <form method="post" action="{{ url_for('work.forjar', key=prof.key) }}" class="stacked">
+    <input type="hidden" name="base_template_id" value="{{ base.id }}">
+    <input type="hidden" name="tier" value="{{ tier }}">
+
+    {% for role in ["neutro", "especifico", "reagente"] %}
+      {% set need = needs[role] %}
+      {% if need and need > 0 %}
+        {% set role_ok = namespace(any=false) %}
+        {% for m, owned in options[role] %}{% if owned >= need %}{% set role_ok.any = true %}{% endif %}{% endfor %}
+        {% if not role_ok.any %}{% set ns.blocked = true %}{% endif %}
+
+        <h2>{{ role_labels[role] }} <span class="muted">&mdash; precisa {{ need }}</span></h2>
+        {% if options[role] %}
+          <label for="sel_{{ role }}">Material escolhido</label>
+          <select id="sel_{{ role }}" name="{{ role_field[role] }}" {% if not role_ok.any %}disabled{% endif %}>
+            {% for m, owned in options[role] %}
+              <option value="{{ m.id }}" {% if owned < need %}disabled{% endif %}>{{ m.name }}{% if m.element and m.element.name != 'Normal' %} &mdash; {{ m.element.name }}{% endif %} ({{ owned }}/{{ need }}{% if owned < need %} insuficiente{% endif %})</option>
+            {% endfor %}
+          </select>
+          <details style="margin:4px 0 12px;">
+            <summary class="muted">Ver as tags destes materiais</summary>
+            <ul class="muted" style="margin-top:6px;">
+              {% for m, owned in options[role] %}
+                {% set eff = (m.weapon_effect if base.kind == 'arma' else m.armor_effect) %}
+                <li><strong>{{ m.name }}</strong>:
+                  {% if eff and eff|length > 1 %}{{ eff }}{% endif %}
+                  {% if m.element and m.element.name != 'Normal' %} &middot; elemento {{ m.element.name }}{% endif %}
+                  {% if m.affinity_raw and m.affinity_raw|lower not in ['base', '-'] %} &middot; afinidade {{ m.affinity_raw }}{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        {% else %}
+          <p class="muted">Voce nao possui nenhum material <strong>{{ role }}</strong> tier {{ tier }}.
+             Colete na aba Trabalhar ou use o botao debug em Configuracoes.</p>
+        {% endif %}
+      {% endif %}
+    {% endfor %}
+
+    <div class="cta-row" style="margin-top:8px;">
+      <button class="btn btn-primary" type="submit"
+        {% if active_job or not learned or ns.blocked %}disabled{% endif %}>Confirmar forja</button>
+      <a class="btn" href="{{ url_for('work.profession', key=prof.key) }}">Cancelar</a>
+    </div>
+    {% if active_job %}<p class="muted">Termine o trabalho atual antes de iniciar uma nova forja.</p>{% endif %}
+    {% if ns.blocked and not active_job %}<p class="muted">Falta material elegivel em algum papel &mdash; complete o estoque para forjar.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Inventario - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <h1>Inventario de {{ char.name }}</h1>
+  <p class="lead">Tudo o que voce possui em um lugar so. Anuncie no mercado ao preco do sistema.</p>
+
+  <h2>Materia-prima (RAW)</h2>
+  {% if inv.raw %}
+    <table>
+      <thead>
+        <tr><th>Material</th><th>Elemento</th><th>Raridade</th><th>Tier</th><th>Qtd</th><th>Preco un.</th><th>Vender</th></tr>
+      </thead>
+      <tbody>
+        {% for r in inv.raw %}
+        <tr>
+          <td>{{ r.material.name }}</td>
+          <td>{% if r.material.element %}<span class="elem-tag">{{ r.material.element.name }}</span>{% else %}&mdash;{% endif %}</td>
+          <td><span class="rarity-{{ (r.material.rarity or '')|replace(' ', '-') }}">{{ r.material.rarity or '&mdash;'|safe }}</span></td>
+          <td>{{ r.material.tier or '&mdash;'|safe }}</td>
+          <td>{{ r.quantity }}</td>
+          <td class="gold">{{ r.material.buy_price or r.material.sell_price or 1 }}</td>
+          <td>
+            <form method="post" action="{{ url_for('inventory.vender') }}" style="display:flex;gap:6px;align-items:center;">
+              <input type="hidden" name="listing_type" value="material">
+              <input type="hidden" name="ref_id" value="{{ r.material.id }}">
+              <input type="number" name="quantity" value="{{ r.quantity }}" min="1" max="{{ r.quantity }}" style="width:72px;">
+              <button class="btn btn-sm">Vender</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Sem materia-prima. Colete materiais na aba Trabalhar.</p>
+  {% endif %}
+
+  <h2>Manufaturados</h2>
+  {% if inv.manufaturados %}
+    <table>
+      <thead>
+        <tr><th>Item</th><th>Dano / CA</th><th>Propriedades</th><th>Tier</th><th>Familia</th><th>Vender</th></tr>
+      </thead>
+      <tbody>
+        {% for it in inv.manufaturados %}
+        <tr>
+          <td>{{ it.name_generated }}
+            {% set made = it.made_of() %}
+            {% if made %}
+            <div class="muted" style="font-size:0.85em;margin-top:4px;">Feito de:
+              {% for p in made %}
+              <div>&bull; <strong>{{ p.name }}</strong> ({{ p.role }}){% if p.element %} &middot; {{ p.element }}{% endif %}{% if p.affinity %} &middot; {{ p.affinity }}{% endif %}{% if p.effect %} &middot; <em>{{ p.effect }}</em>{% endif %}</div>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </td>
+          <td>
+            {% if it.base_template and it.base_template.damage %}{{ it.base_template.damage }} {{ it.base_template.damage_type or '' }}
+            {% elif it.base_template and it.base_template.armor_class %}CA {{ it.base_template.armor_class }}
+            {% else %}&mdash;{% endif %}
+          </td>
+          <td class="muted">{{ (it.base_template.properties if it.base_template else '') or '&mdash;'|safe }}</td>
+          <td>{{ it.tier or '&mdash;'|safe }}</td>
+          <td>{% if it.family %}<span class="chip">{{ it.family }}</span>{% endif %}</td>
+          <td>
+            <form method="post" action="{{ url_for('inventory.vender') }}">
+              <input type="hidden" name="listing_type" value="item">
+              <input type="hidden" name="ref_id" value="{{ it.id }}">
+              <button class="btn btn-sm">Vender ({{ it.gold_value }})</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Nenhum item forjado. Forje bases na aba Trabalhar (Ferreiro).</p>
+  {% endif %}
+
+  <h2>Encantados</h2>
+  {% if inv.encantados %}
+    <table>
+      <thead>
+        <tr><th>Item</th><th>Encanto</th><th>Nivel</th><th>Tier</th><th>Vender</th></tr>
+      </thead>
+      <tbody>
+        {% for it in inv.encantados %}
+        <tr>
+          <td>{{ it.name_generated }}
+            {% set made = it.made_of() %}
+            {% if made %}
+            <div class="muted" style="font-size:0.85em;margin-top:4px;">Feito de:
+              {% for p in made %}
+              <div>&bull; <strong>{{ p.name }}</strong> ({{ p.role }}){% if p.element %} &middot; {{ p.element }}{% endif %}{% if p.affinity %} &middot; {{ p.affinity }}{% endif %}{% if p.effect %} &middot; <em>{{ p.effect }}</em>{% endif %}</div>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% set ench = it.enchant_summary() %}
+            {% if ench %}
+            <div class="muted" style="font-size:0.85em;margin-top:4px;">Encantamento{% if ench.attunement %} (atunamento){% endif %} &middot; {{ ench.points }} pts:
+              {% for ln in ench.lines %}<div>&bull; {{ ln }}</div>{% endfor %}
+              {% if ench.flavor %}<div style="margin-top:3px;"><em>{{ ench.flavor }}</em></div>{% endif %}
+            </div>
+            {% endif %}
+          </td>
+          <td>{% if it.enchantment %}<span class="elem-tag">{{ it.enchantment.name }}</span>{% else %}&mdash;{% endif %}</td>
+          <td>{{ it.enchant_level or 0 }}</td>
+          <td>{{ it.tier or '&mdash;'|safe }}</td>
+          <td>
+            <form method="post" action="{{ url_for('inventory.vender') }}">
+              <input type="hidden" name="listing_type" value="item">
+              <input type="hidden" name="ref_id" value="{{ it.id }}">
+              <button class="btn btn-sm">Vender ({{ it.gold_value }})</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Nenhum item encantado. (Encantar chega na Fase G.)</p>
+  {% endif %}
+
+  <h2>Consumiveis</h2>
+  <p class="muted">Em breve &mdash; aguardando profissoes de consumivel (Alquimista/Herbalista).</p>
+</section>
+{% endblock %}

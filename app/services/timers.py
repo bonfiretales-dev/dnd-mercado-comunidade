@@ -9,8 +9,11 @@ from datetime import timedelta
 
 from config import Config
 from app.extensions import db
-from app.models import Job, Material, utcnow
-from app.services import inventory
+from app.models import (
+    Job, Material, Recipe, Item, BaseTemplate, CharacterInventory, Enchantment,
+    Element, utcnow,
+)
+from app.services import inventory, naming, enchant_rules
 
 
 class JobError(Exception):
@@ -60,10 +63,253 @@ def _complete_collection(job):
     return f"Coleta concluida: +{qty}x {mat.name if mat else 'material'} no inventario."
 
 
+# ------------------------------- FORJAR ------------------------------- #
+_KIND_TO_BASE_TYPE = {"arma": "Arma", "armadura": "Armadura", "escudo": "Escudo"}
+
+
+def _find_forge_recipe(base_type, tier, family="Neutra"):
+    """Receita representativa (qty split + custos) p/ um tipo de base e tier.
+
+    O split e os custos sao iguais entre familias, entao a familia 'Neutra' serve
+    como referencia economica; o elemento do item vem do material usado, nao daqui.
+    """
+    rec = Recipe.query.filter_by(base_type=base_type, tier=tier, family=family).first()
+    return rec or Recipe.query.filter_by(base_type=base_type, tier=tier).first()
+
+
+def _pick_chosen(character_id, role, material_id, tier, needed):
+    """Valida o material ESCOLHIDO pelo jogador p/ um papel e exige `needed` dele.
+
+    Diferente da coleta automatica antiga (maior pilha): aqui o jogador decide
+    *qual* ferro/madeira/erva usar, entao conferimos papel + tier + saldo da
+    contagem cheia (8/6/6). Devolve o Material; levanta JobError (PT) com a causa
+    exata se algo nao bater.
+    """
+    if not material_id:
+        raise JobError(f"Escolha um material do tipo '{role}' (tier {tier}).")
+    mat = db.session.get(Material, material_id)
+    if mat is None or mat.role != role:
+        raise JobError(f"Material invalido para o papel '{role}'.")
+    if mat.tier != tier:
+        raise JobError(f"'{mat.name}' e tier {mat.tier}, mas a forja e tier {tier}.")
+    have = inventory.get_quantity(character_id, mat.id)
+    if have < needed:
+        raise JobError(
+            f"Faltam materiais: '{mat.name}' ({role} tier {tier}) — "
+            f"voce tem {have}, precisa de {needed}.")
+    return mat
+
+
+def start_forge(character, base_template, tier, profession,
+                neutral_id=None, specific_id=None, reagent_id=None):
+    """Inicia a forja de uma base com os materiais ESCOLHIDOS pelo jogador.
+
+    Consome a contagem cheia (8/6/6 arma, 10/5/5 armadura, 9/6/5 escudo) de cada
+    material escolhido + gold de insumos, no inicio. O item resultante soma as tags
+    (efeito + elemento + afinidade) dos 3 materiais. Levanta JobError se invalido.
+    """
+    _ensure_idle(character.id)
+    base_type = _KIND_TO_BASE_TYPE.get(base_template.kind)
+    recipe = _find_forge_recipe(base_type, tier)
+    if recipe is None:
+        raise JobError(f"Nao ha receita de {base_type} tier {tier}.")
+
+    # valida e reserva os materiais escolhidos por papel (a contagem vem da receita)
+    chosen = {}
+    for role, material_id, qty in (
+        ("neutro", neutral_id, recipe.neutral_qty),
+        ("especifico", specific_id, recipe.specific_qty),
+        ("reagente", reagent_id, recipe.reagent_qty),
+    ):
+        if qty and qty > 0:
+            chosen[role] = (_pick_chosen(character.id, role, material_id, tier, qty), qty)
+
+    cost = recipe.insumos_cost or 0
+    if character.gold < cost:
+        raise JobError(f"Gold insuficiente: forjar custa {cost}, voce tem {character.gold}.")
+
+    # consome materiais + debita gold
+    consume = []
+    for mat, qty in chosen.values():
+        inventory.remove_quantity(character.id, mat.id, qty)
+        consume.append({"material_id": mat.id, "quantity": qty})
+    character.gold -= cost
+
+    neutral_mat = chosen.get("neutro", (None,))[0]
+    specific_mat = chosen.get("especifico", (None,))[0]
+    reagent_mat = chosen.get("reagente", (None,))[0]
+    result_name = naming.build_item_name(base_template, neutral_mat, specific_mat)
+    element_id = naming.forge_element_id(neutral_mat, specific_mat, reagent_mat)
+
+    seconds = Config.stage_seconds()
+    now = utcnow()
+    job = Job(
+        character_id=character.id, profession_id=profession.id, job_type="forjar",
+        recipe_id=recipe.id,
+        inputs_json=json.dumps({
+            "base_template_id": base_template.id, "tier": tier,
+            "family": recipe.family, "result_name": result_name,
+            "sale_value": recipe.sale_value or 0,
+            "element_id": element_id,
+            "neutral_material_id": neutral_mat.id if neutral_mat else None,
+            "specific_material_id": specific_mat.id if specific_mat else None,
+            "reagent_material_id": reagent_mat.id if reagent_mat else None,
+            "consume": consume,
+        }),
+        label=f"Forjando {result_name} (tier {tier})",
+        started_at=now, ends_at=now + timedelta(seconds=seconds),
+        status="ativo", debug=Config.DEBUG_TIMER,
+    )
+    db.session.add(job)
+    db.session.commit()
+    return job
+
+
+def _complete_forge(job):
+    data = json.loads(job.inputs_json or "{}")
+    base = db.session.get(BaseTemplate, data.get("base_template_id"))
+    item = Item(
+        owner_character_id=job.character_id,
+        name_generated=data.get("result_name") or (base.name if base else "Item forjado"),
+        base_template_id=base.id if base else None,
+        base_type=base.kind if base else None,
+        tier=data.get("tier"), family=data.get("family"),
+        element_id=data.get("element_id"),
+        neutral_material_id=data.get("neutral_material_id"),
+        specific_material_id=data.get("specific_material_id"),
+        reagent_material_id=data.get("reagent_material_id"),
+        gold_value=data.get("sale_value", 0),
+        status="cru", crafted_by=job.character_id,
+    )
+    db.session.add(item)
+    db.session.flush()
+    job.status = "concluido"
+    job.output_ref = item.id
+    return f"Forja concluida: {item.name_generated} esta no seu inventario (Manufaturados)."
+
+
+# ------------------------------- ENCANTAR ------------------------------- #
+def _item_elements(item):
+    """Elementos NAO-Normais que entraram nos materiais do item (o jogador escolhe 1)."""
+    out = []
+    for m in (item.neutral_material, item.specific_material, item.reagent_material):
+        nm = m.element.name if (m and m.element) else None
+        if nm and nm.lower() != "normal" and nm not in out:
+            out.append(nm)
+    return out
+
+
+def _enchant_name(item, bonus, name_element):
+    """Nome do encantado: nome forjado + 2o adjetivo (do elemento 'principal' do encanto) +
+    sufixo de bonus. name_element = elemento que ditou o efeito principal (magia > resist/dano
+    > 1o do array). Devolve (nome, enchantment_id, element_id_do_encanto)."""
+    ench = None
+    if name_element:
+        el = Element.query.filter_by(name=name_element).first()
+        if el:
+            ench = Enchantment.query.filter_by(element_id=el.id).first()
+    name = naming.build_item_name(item.base_template, item.neutral_material,
+                                  item.specific_material, ench)
+    if bonus:
+        name += f" +{bonus}"
+    return name, (ench.id if ench else None), (ench.element_id if ench else None)
+
+
+def start_enchant(character, item, choices, attunement, profession):
+    """Encanta um item CRU. O item EXPOE todos os seus elementos (array); cada slot escolhe um
+    efeito ligado a um deles, independentemente. Consome o item + insumos gold.
+
+    `choices`: {slot1, slot2, spell}. Levanta JobError se invalido.
+    """
+    _ensure_idle(character.id)
+    if item is None or item.owner_character_id != character.id:
+        raise JobError("Esse item nao e seu.")
+    if item.status != "cru":
+        raise JobError("So da para encantar um item cru (forjado e ainda nao encantado).")
+    kind = item.base_type or "arma"
+    tier = item.tier or 1
+    elements = _item_elements(item)
+
+    errs = enchant_rules.validate(choices, kind, tier, attunement, elements)
+    if errs:
+        raise JobError(errs[0])
+
+    insumos, sale_value = enchant_rules.enchant_cost(tier)
+    if character.gold < insumos:
+        raise JobError(f"Gold insuficiente: encantar custa {insumos}, voce tem {character.gold}.")
+    character.gold -= insumos
+
+    bonus, defensive = enchant_rules.parse_slot1(choices.get("slot1"))
+    s2 = enchant_rules.parse_slot2(choices.get("slot2"))
+    spell_el, spell_circle = enchant_rules.parse_spell(choices.get("spell"))
+    # elemento 'principal' p/ o adjetivo do nome: magia > resistencia > dano > 1o do array
+    name_element = (spell_el or s2["resist_element"] or s2["dice_element"]
+                    or (elements[0] if elements else None))
+    norm = {
+        "bonus": bonus, "defensive": defensive,
+        "dice": s2["dice"], "dice_element": s2["dice_element"],
+        "resist": s2["resist"], "resist_element": s2["resist_element"],
+        "evasion": s2["evasion"],
+        "spell_element": spell_el, "spell_circle": spell_circle,
+        "elements": elements,
+    }
+    result_name, ench_id, name_el_id = _enchant_name(item, bonus, name_element)
+    flavor = naming.enchant_flavor(norm)
+    points = enchant_rules.points_of(choices, kind)
+
+    seconds = Config.stage_seconds()
+    now = utcnow()
+    job = Job(
+        character_id=character.id, profession_id=profession.id, job_type="encantar",
+        inputs_json=json.dumps({
+            "item_id": item.id, "choices": norm, "attunement": bool(attunement),
+            "points": points, "sale_value": sale_value, "result_name": result_name,
+            "enchantment_id": ench_id, "name_element_id": name_el_id, "flavor": flavor,
+        }),
+        label=f"Encantando {result_name}",
+        started_at=now, ends_at=now + timedelta(seconds=seconds),
+        status="ativo", debug=Config.DEBUG_TIMER,
+    )
+    db.session.add(job)
+    db.session.commit()
+    return job
+
+
+def _complete_enchant(job):
+    data = json.loads(job.inputs_json or "{}")
+    item = db.session.get(Item, data.get("item_id"))
+    if item is None or item.status != "cru" or item.owner_character_id != job.character_id:
+        job.status = "concluido"
+        return "Encantamento cancelado: o item nao esta mais disponivel."
+    c = data.get("choices", {})
+    item.status = "encantado"
+    item.enchantment_id = data.get("enchantment_id")
+    if data.get("name_element_id"):
+        item.element_id = data.get("name_element_id")   # elemento 'principal' p/ o adjetivo
+    item.enchant_level = int(c.get("bonus") or 0)
+    item.gold_value = data.get("sale_value", item.gold_value)
+    item.name_generated = data.get("result_name") or item.name_generated
+    item.enchant_json = json.dumps({
+        "bonus": int(c.get("bonus") or 0),
+        "defensive": c.get("defensive"),
+        "dice": int(c.get("dice") or 0), "dice_element": c.get("dice_element"),
+        "resist": bool(c.get("resist")), "resist_element": c.get("resist_element"),
+        "evasion": bool(c.get("evasion")),
+        "spell_element": c.get("spell_element"), "spell_circle": c.get("spell_circle"),
+        "elements": c.get("elements", []),
+        "attunement": bool(data.get("attunement")),
+        "points": data.get("points", 0),
+        "flavor": data.get("flavor", ""),
+    })
+    job.status = "concluido"
+    job.output_ref = item.id
+    return f"Encantamento concluido: {item.name_generated} esta no seu inventario (Encantados)."
+
+
 _DISPATCH = {
-    "coletar": _complete_collection,
-    # "forjar":  _complete_forge,     # Fase F
-    # "encantar": _complete_enchant,  # Fase G
+    "coletar":  _complete_collection,
+    "forjar":   _complete_forge,
+    "encantar": _complete_enchant,
 }
 
 

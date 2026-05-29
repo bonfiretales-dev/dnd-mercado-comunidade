@@ -15,6 +15,7 @@
 
     <nav class="tabs">
       <a href="/trabalhar"      class="{{ 'active' if request.path.startswith('/trabalhar') or request.path.startswith('/profissao') else '' }}">Trabalhar</a>
+      <a href="/inventario"     class="{{ 'active' if request.path.startswith('/inventario') else '' }}">Inventario</a>
       <a href="/comprar"        class="{{ 'active' if request.path.startswith('/comprar') else '' }}">Comprar</a>
       <a href="/banco"          class="{{ 'active' if request.path.startswith('/banco') else '' }}">Banco</a>
       <a href="/wiki"           class="{{ 'active' if request.path.startswith('/wiki') else '' }}">Wiki</a>

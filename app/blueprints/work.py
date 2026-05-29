@@ -4,9 +4,18 @@ from flask import (
 )
 from flask_login import login_required, current_user
 
+from sqlalchemy import func
+
 from app.extensions import db
-from app.models import Character, Profession, Material, CharacterProfession, CharacterInventory
-from app.services import timers
+from app.models import (
+    Character, Profession, Material, CharacterProfession, CharacterInventory,
+    BaseTemplate, Recipe, Item, MarketListing,
+)
+from app.services import timers, enchant_rules, enchant_data
+
+# regra dos 20 por tipo de base (neutro/especifico/reagente) — so p/ o indicador
+FORGE_SPLIT = {"arma": (8, 6, 6), "armadura": (10, 5, 5), "escudo": (9, 6, 5)}
+FORGE_TIERS = [1, 2, 3, 4, 5, 6]
 
 bp = Blueprint("work", __name__)
 
@@ -56,6 +65,30 @@ def profession(key):
                      .filter_by(source_profession=prof.key)
                      .order_by(Material.tier, Material.name).all())
 
+    # bases forjaveis + estoque por (papel, tier) — apenas artesaos (ferreiro)
+    bases, forge_stock = [], {}
+    if prof.category == "artesao":
+        bases = (BaseTemplate.query
+                 .order_by(BaseTemplate.kind, BaseTemplate.category, BaseTemplate.name)
+                 .all())
+        stock_rows = (db.session.query(Material.role, Material.tier,
+                                       func.sum(CharacterInventory.quantity))
+                      .join(Material, CharacterInventory.material_id == Material.id)
+                      .filter(CharacterInventory.character_id == char.id,
+                              CharacterInventory.quantity > 0)
+                      .group_by(Material.role, Material.tier).all())
+        forge_stock = {(role, tier): int(total) for role, tier, total in stock_rows}
+
+    # itens crus encantaveis (forjados, status cru, nao listados) — apenas encantador
+    cru_items = []
+    if prof.category == "encantamento":
+        listed = {r for (r,) in db.session.query(MarketListing.ref_id)
+                  .filter_by(listing_type="item", status="ativo").all()}
+        cru_items = [it for it in (Item.query
+                     .filter_by(owner_character_id=char.id, status="cru")
+                     .order_by(Item.created_at.desc()).all())
+                     if it.id not in listed]
+
     # inventario relevante (materiais cuja fonte e esta profissao)
     inv_rows = (db.session.query(CharacterInventory, Material)
                 .join(Material, CharacterInventory.material_id == Material.id)
@@ -67,6 +100,8 @@ def profession(key):
     return render_template(
         "work/profession.html", char=char, prof=prof, learned=learned,
         materials=materials, inventory=inventory, active_job=job,
+        bases=bases, forge_stock=forge_stock, cru_items=cru_items,
+        forge_split=FORGE_SPLIT, forge_tiers=FORGE_TIERS,
     )
 
 
@@ -97,6 +132,203 @@ def coletar(key):
         return redirect(url_for("work.profession", key=key))
 
     flash(job.label + " — expedicao iniciada.", "success")
+    return redirect(url_for("work.profession", key=key))
+
+
+def _forge_recipe(base_kind, tier):
+    """Receita representativa (contagem 8/6/6 + custos) p/ um tipo de base e tier."""
+    base_type = {"arma": "Arma", "armadura": "Armadura", "escudo": "Escudo"}.get(base_kind)
+    return (Recipe.query.filter_by(base_type=base_type, tier=tier, family="Neutra").first()
+            or Recipe.query.filter_by(base_type=base_type, tier=tier).first())
+
+
+def _owned_by_role(character_id, role, tier):
+    """Materiais que o personagem possui (qtd > 0) de um papel e tier, p/ os dropdowns.
+
+    Devolve lista de (Material, quantidade_possuida) ordenada por nome.
+    """
+    rows = (db.session.query(CharacterInventory, Material)
+            .join(Material, CharacterInventory.material_id == Material.id)
+            .filter(CharacterInventory.character_id == character_id,
+                    CharacterInventory.quantity > 0,
+                    Material.role == role, Material.tier == tier)
+            .order_by(Material.name).all())
+    return [(m, ci.quantity) for ci, m in rows]
+
+
+@bp.route("/profissao/<key>/forjar", methods=["GET"])
+@login_required
+def forjar_select(key):
+    """Etapa 2 da forja: escolher QUAL material (ferro/madeira/erva) usar.
+
+    Recebe base_template_id + tier por query string (vindos do botao da tabela) e
+    mostra so os materiais elegiveis (papel + tier) que o personagem possui.
+    """
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    prof = Profession.query.filter_by(key=key, category="artesao").first()
+    if prof is None:
+        abort(404)
+
+    base_id = request.args.get("base_template_id", type=int)
+    tier = request.args.get("tier", type=int)
+    base = db.session.get(BaseTemplate, base_id) if base_id else None
+    if base is None or not tier or tier not in FORGE_TIERS:
+        flash("Base ou tier invalido.", "error")
+        return redirect(url_for("work.profession", key=key))
+
+    recipe = _forge_recipe(base.kind, tier)
+    if recipe is None:
+        flash(f"Nao ha receita para {base.kind} tier {tier}.", "warning")
+        return redirect(url_for("work.profession", key=key))
+
+    needs = {"neutro": recipe.neutral_qty or 0,
+             "especifico": recipe.specific_qty or 0,
+             "reagente": recipe.reagent_qty or 0}
+    options = {role: _owned_by_role(char.id, role, tier) for role in needs}
+
+    return render_template(
+        "work/forge_select.html", char=char, prof=prof, base=base, tier=tier,
+        needs=needs, options=options, insumos_cost=recipe.insumos_cost or 0,
+        active_job=timers.active_job(char.id), learned=_has_profession(char, prof),
+    )
+
+
+@bp.route("/profissao/<key>/forjar", methods=["POST"])
+@login_required
+def forjar(key):
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    prof = Profession.query.filter_by(key=key, category="artesao").first()
+    if prof is None:
+        abort(404)
+    if not _has_profession(char, prof):
+        flash(f"Voce precisa aprender {prof.name} nas Configuracoes antes de forjar.", "warning")
+        return redirect(url_for("work.profession", key=key))
+
+    base_id = request.form.get("base_template_id", type=int)
+    tier = request.form.get("tier", type=int)
+    base = db.session.get(BaseTemplate, base_id) if base_id else None
+    if base is None or not tier or tier not in FORGE_TIERS:
+        flash("Base ou tier invalido.", "error")
+        return redirect(url_for("work.profession", key=key))
+
+    neutral_id = request.form.get("neutral_id", type=int)
+    specific_id = request.form.get("specific_id", type=int)
+    reagent_id = request.form.get("reagent_id", type=int)
+
+    try:
+        job = timers.start_forge(char, base, tier, prof,
+                                 neutral_id=neutral_id, specific_id=specific_id,
+                                 reagent_id=reagent_id)
+    except timers.JobError as e:
+        # devolve p/ a pagina de selecao mantendo base+tier, p/ corrigir a escolha
+        flash(str(e), "warning")
+        return redirect(url_for("work.forjar_select", key=key,
+                                base_template_id=base_id, tier=tier))
+
+    flash(job.label + " — forja iniciada.", "success")
+    return redirect(url_for("work.profession", key=key))
+
+
+@bp.route("/profissao/<key>/encantar", methods=["GET"])
+@login_required
+def encantar_select(key):
+    """Etapa 2 do encantamento: escolher os efeitos dos 3 slots de um item CRU.
+
+    Recebe item_id por query string. Mostra o que a raridade (tier do item) permite em
+    cada slot, com os pontos de cada opcao e o teto (com/sem atunamento).
+    """
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    prof = Profession.query.filter_by(key=key, category="encantamento").first()
+    if prof is None:
+        abort(404)
+
+    item_id = request.args.get("item_id", type=int)
+    item = db.session.get(Item, item_id) if item_id else None
+    if item is None or item.owner_character_id != char.id or item.status != "cru":
+        flash("Item invalido para encantar (precisa ser um item cru seu).", "error")
+        return redirect(url_for("work.profession", key=key))
+
+    kind = item.base_type or "arma"
+    tier = item.tier or 1
+    elements = timers._item_elements(item)   # array dos elementos (nao-Normal) do item
+
+    # magia por elemento (nome+desc) p/ montar as opcoes do slot 3
+    spells = {}
+    for el in elements:
+        sp = enchant_data.spell_for(el)
+        if sp:
+            spells[el] = list(sp)
+
+    insumos, sale_value = enchant_rules.enchant_cost(tier)
+    no_slot, with_slot = enchant_rules.POINTS_CEILING.get(tier, (2, 4))
+    allow = enchant_rules.allowed(kind, tier)
+    # efeitos defensivos liberados p/ o slot 1 (so armadura/escudo): [(key, dict), ...]
+    defensives = [(k, enchant_data.DEFENSIVE_EFFECTS[k]) for k in allow["defensives"]]
+    # evasao de magia (slot 2): so armadura, com Energia entre os elementos e tier 4+
+    evasion = enchant_data.slot2_special_for("Energia")
+    evasion_possible = enchant_rules.evasion_possible(kind, tier, elements)
+
+    return render_template(
+        "work/enchant_select.html",
+        char=char, prof=prof, item=item, kind=kind, tier=tier,
+        elements=elements, spells=spells,
+        allow=allow, defensives=defensives,
+        evasion=evasion, evasion_possible=evasion_possible,
+        rarity_name=enchant_rules.RARITY_NAME.get(tier, ""),
+        ceiling_no=no_slot, ceiling_slot=with_slot,
+        insumos=insumos, sale_value=sale_value,
+        circle_label=enchant_data.CIRCLE_LABEL,
+        pt_bonus=(enchant_rules.PT_BONUS_VEST if kind in enchant_rules.WEARABLE_KINDS
+                  else enchant_rules.PT_BONUS_ARMA),
+        pt_dado=enchant_rules.PT_DADO, pt_resist=enchant_rules.PT_RESIST,
+        pt_spell=enchant_rules.PT_SPELL, pt_attune=enchant_rules.PT_ATTUNE,
+        active_job=timers.active_job(char.id), learned=_has_profession(char, prof),
+    )
+
+
+@bp.route("/profissao/<key>/encantar", methods=["POST"])
+@login_required
+def encantar(key):
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    prof = Profession.query.filter_by(key=key, category="encantamento").first()
+    if prof is None:
+        abort(404)
+    if not _has_profession(char, prof):
+        flash(f"Voce precisa aprender {prof.name} nas Configuracoes antes de encantar.", "warning")
+        return redirect(url_for("work.profession", key=key))
+
+    item_id = request.form.get("item_id", type=int)
+    item = db.session.get(Item, item_id) if item_id else None
+    if item is None or item.owner_character_id != char.id or item.status != "cru":
+        flash("Item invalido para encantar.", "error")
+        return redirect(url_for("work.profession", key=key))
+
+    choices = {
+        "slot1": request.form.get("slot1") or "",   # 'b1'/'b2'/'b3' ou chave defensiva
+        "slot2": request.form.get("slot2") or "",   # 'd:<El>:<n>' / 'r:<El>' / 'evasion'
+        "spell": request.form.get("spell") or "",   # 's:<El>:<circulo>'
+    }
+    attunement = bool(request.form.get("attunement"))
+
+    try:
+        job = timers.start_enchant(char, item, choices, attunement, prof)
+    except timers.JobError as e:
+        flash(str(e), "warning")
+        return redirect(url_for("work.encantar_select", key=key, item_id=item_id))
+
+    flash(job.label + " — encantamento iniciado.", "success")
     return redirect(url_for("work.profession", key=key))
 
 

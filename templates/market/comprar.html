@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}Mercado - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+{% macro good_detail(o) %}
+  {%- if o.made_of %}
+    <div class="muted" style="font-size:0.85em;">Feito de: {{ o.made_of | map(attribute='name') | join(', ') }}</div>
+  {%- elif o.enchant %}
+    <div class="muted" style="font-size:0.85em;">Encantamento{% if o.enchant.attunement %} (atunamento){% else %} (sem atunamento){% endif %}: {{ o.enchant.lines | join('; ') }}</div>
+  {%- endif %}
+{% endmacro %}
+<section class="dashboard">
+  <h1>Mercado</h1>
+  <p class="lead">Compre de outros aventureiros, gerencie suas vendas e planeje suas forjas.</p>
+
+  <div class="cta-row" style="margin:8px 0 16px;">
+    <button class="btn btn-primary" id="tab-buscar-btn" type="button" onclick="mkTab('buscar')">Buscar ({{ offers|length }})</button>
+    <button class="btn" id="tab-vendas-btn" type="button" onclick="mkTab('vendas')">Minhas Vendas ({{ mine|length }})</button>
+    <button class="btn" id="tab-mat-btn" type="button" onclick="mkTab('mat')">Comprar materiais</button>
+  </div>
+
+  <!-- ============================== BUSCAR ============================== -->
+  <div id="tab-buscar">
+    <div class="card" style="margin-bottom:14px; display:flex; gap:18px; flex-wrap:wrap; align-items:flex-end;">
+      <div>
+        <label for="f-name">Nome / tipo</label>
+        <input type="text" id="f-name" oninput="mkFilter()" placeholder="ex.: espada, ferro" style="width:auto;">
+      </div>
+      <div>
+        <label for="f-tier">Tier</label>
+        <select id="f-tier" style="width:auto;" onchange="mkFilter()">
+          <option value="">Todos</option>{% for t in tiers %}<option value="{{ t }}">T{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="f-elem">Elemento</label>
+        <select id="f-elem" style="width:auto;" onchange="mkFilter()">
+          <option value="">Todos</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="f-type">Categoria</label>
+        <select id="f-type" style="width:auto;" onchange="mkFilter()">
+          <option value="">Todas</option>
+          <option value="material">Materia-prima</option>
+          <option value="Manufaturado">Manufaturado</option>
+          <option value="Encantado">Encantado</option>
+        </select>
+      </div>
+      <button class="btn btn-sm" type="button" onclick="mkClear()">Limpar</button>
+      <div class="muted" id="buscar-count" style="margin-left:auto;"></div>
+    </div>
+
+    {% if offers %}
+    <table id="offers-table">
+      <thead>
+        <tr><th>Bem</th><th>Tipo</th><th>Tier</th><th>Elemento</th><th>Qtd</th><th>Preco un.</th><th>Total</th><th>Vendedor</th><th>Comprar</th></tr>
+      </thead>
+      <tbody>
+        {% for o in offers %}
+        <tr data-name="{{ o.search }}" data-tier="{{ o.tier }}" data-elem="{{ o.element }}" data-type="{{ o.type_label }}">
+          <td>{{ o.name }}{{ good_detail(o) }}</td>
+          <td><span class="chip">{{ o.type_label }}</span></td>
+          <td>{{ o.tier or '&mdash;'|safe }}</td>
+          <td>{% if o.element != 'Normal' %}<span class="elem-tag">{{ o.element }}</span>{% else %}<span class="muted">Normal</span>{% endif %}</td>
+          <td>{{ o.listing.quantity }}</td>
+          <td class="gold">{{ o.unit_price }}</td>
+          <td class="gold">{{ o.total }}</td>
+          <td class="muted">{{ o.seller }}</td>
+          <td>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <form method="post" action="{{ url_for('market.buy') }}">
+                <input type="hidden" name="listing_id" value="{{ o.listing.id }}">
+                <button class="btn btn-sm btn-primary">Comprar</button>
+              </form>
+              <form method="post" action="{{ url_for('market.quickbuy') }}">
+                <input type="hidden" name="listing_type" value="{{ o.listing.listing_type }}">
+                <input type="hidden" name="ref_id" value="{{ o.listing.ref_id }}">
+                <button class="btn btn-sm">Quick-Buy</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted" id="buscar-empty" style="display:none;">Nenhuma oferta com esses filtros.</p>
+    {% else %}
+    <div class="card"><p class="muted">Nenhuma oferta disponivel. Volte quando outros anunciarem &mdash; ou anuncie os seus na aba Inventario.</p></div>
+    {% endif %}
+  </div>
+
+  <!-- =========================== MINHAS VENDAS =========================== -->
+  <div id="tab-vendas" style="display:none;">
+    {% if mine %}
+    <table>
+      <thead>
+        <tr><th>Bem</th><th>Tipo</th><th>Tier</th><th>Elemento</th><th>Qtd</th><th>Preco un.</th><th>Total</th><th>Cancelar</th></tr>
+      </thead>
+      <tbody>
+        {% for o in mine %}
+        <tr>
+          <td>{{ o.name }}{{ good_detail(o) }}</td>
+          <td><span class="chip">{{ o.type_label }}</span></td>
+          <td>{{ o.tier or '&mdash;'|safe }}</td>
+          <td>{% if o.element != 'Normal' %}<span class="elem-tag">{{ o.element }}</span>{% else %}<span class="muted">Normal</span>{% endif %}</td>
+          <td>{{ o.listing.quantity }}</td>
+          <td class="gold">{{ o.unit_price }}</td>
+          <td class="gold">{{ o.total }}</td>
+          <td>
+            <form method="post" action="{{ url_for('market.cancelar') }}">
+              <input type="hidden" name="listing_id" value="{{ o.listing.id }}">
+              <button class="btn btn-sm btn-danger">Cancelar</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="card"><p class="muted">Voce nao tem ofertas ativas. Anuncie bens na aba Inventario (botao Vender).</p></div>
+    {% endif %}
+  </div>
+
+  <!-- ========================== COMPRAR MATERIAIS ======================== -->
+  <div id="tab-mat" style="display:none;">
+    <div class="card" style="margin-bottom:14px;">
+      <p class="muted">Planeje um craft: escolha a <strong>profissao</strong>, a base e o tier.
+        O mercado compra o <strong>minimo</strong> de materiais necessarios (regra de craft) das
+        ofertas mais antigas (FIFO). Se faltar material no mercado, nada e comprado.</p>
+    </div>
+    <form method="post" action="{{ url_for('market.comprar_materiais') }}" class="stacked" style="max-width:560px;">
+      <label for="m-prof">Profissao</label>
+      <select name="profession_id" id="m-prof" style="width:auto;" onchange="mkProf()">
+        {% for p in craft_profs %}<option value="{{ p.id }}" data-key="{{ p.key }}" {% if p.key == 'ferreiro' %}selected{% endif %}>{{ p.name }}</option>{% endfor %}
+      </select>
+      <label for="m-base">Base a craftar</label>
+      <select name="base_template_id" id="m-base" style="width:auto;">
+        {% for b in bases %}<option value="{{ b.id }}" data-prof="ferreiro">{{ b.name }} ({{ b.kind }})</option>{% endfor %}
+      </select>
+      <p class="muted" id="m-nobase" style="display:none;">Essa profissao ainda nao tem bases/receitas
+        (so o Ferreiro crafta a partir de materiais por enquanto).</p>
+
+      <label>Elementos a comprar <span class="muted">(opcional — "Qualquer" = qualquer elemento)</span></label>
+      <div style="display:flex; gap:14px; flex-wrap:wrap;">
+        <div>
+          <div class="muted" style="font-size:0.85em;">Metal (neutro)</div>
+          <select name="elem_neutro" style="width:auto;">
+            <option value="">Qualquer</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <div class="muted" style="font-size:0.85em;">Material (especifico)</div>
+          <select name="elem_especifico" style="width:auto;">
+            <option value="">Qualquer</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <div class="muted" style="font-size:0.85em;">Reagente</div>
+          <select name="elem_reagente" style="width:auto;">
+            <option value="">Qualquer</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <label for="m-tier">Tier</label>
+      <select name="tier" id="m-tier" style="width:auto;">{% for t in tiers %}<option value="{{ t }}">T{{ t }}</option>{% endfor %}</select>
+      <div class="cta-row" style="margin-top:10px;">
+        <button class="btn btn-primary" type="submit" id="m-submit">Comprar materiais</button>
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function mkTab(which) {
+  ['buscar', 'vendas', 'mat'].forEach(function (t) {
+    document.getElementById('tab-' + t).style.display = (t === which) ? '' : 'none';
+    document.getElementById('tab-' + t + '-btn').className = (t === which) ? 'btn btn-primary' : 'btn';
+  });
+}
+function mkFilter() {
+  var name = (document.getElementById('f-name').value || '').toLowerCase();
+  var tier = document.getElementById('f-tier').value;
+  var elem = document.getElementById('f-elem').value;
+  var type = document.getElementById('f-type').value;
+  var rows = document.querySelectorAll('#offers-table tbody tr');
+  var shown = 0;
+  rows.forEach(function (r) {
+    var ok = (!name || r.dataset.name.indexOf(name) >= 0)
+          && (!tier || r.dataset.tier === tier)
+          && (!elem || r.dataset.elem === elem)
+          && (!type || r.dataset.type === type);
+    r.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  document.getElementById('buscar-count').textContent = shown + ' de ' + rows.length + ' ofertas';
+  document.getElementById('buscar-empty').style.display = shown ? 'none' : '';
+}
+function mkClear() {
+  document.getElementById('f-name').value = '';
+  document.getElementById('f-tier').value = '';
+  document.getElementById('f-elem').value = '';
+  document.getElementById('f-type').value = '';
+  mkFilter();
+}
+function mkProf() {
+  var profSel = document.getElementById('m-prof');
+  if (!profSel) return;
+  var opt = profSel.options[profSel.selectedIndex];
+  var key = opt ? opt.dataset.key : '';
+  var base = document.getElementById('m-base');
+  var any = false;
+  [].forEach.call(base.options, function (o) {
+    var show = o.dataset.prof === key;
+    o.hidden = !show; o.disabled = !show;
+    if (show && !any) { base.value = o.value; any = true; }
+  });
+  base.style.display = any ? '' : 'none';
+  document.getElementById('m-nobase').style.display = any ? 'none' : '';
+  document.getElementById('m-submit').disabled = !any;
+}
+document.addEventListener('DOMContentLoaded', function () {
+  if (document.getElementById('offers-table')) mkFilter();
+  mkProf();
+});
+</script>
+{% endblock %}

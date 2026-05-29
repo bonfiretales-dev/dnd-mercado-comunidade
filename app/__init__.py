@@ -33,6 +33,14 @@ def create_app(config_class=Config):
     app.register_blueprint(settings_bp)
     from app.blueprints.work import bp as work_bp
     app.register_blueprint(work_bp)
+    from app.blueprints.inventory import bp as inventory_bp
+    app.register_blueprint(inventory_bp)
+    from app.blueprints.market import bp as market_bp
+    app.register_blueprint(market_bp)
+    from app.blueprints.bank import bp as bank_bp
+    app.register_blueprint(bank_bp)
+    from app.blueprints.wiki import bp as wiki_bp
+    app.register_blueprint(wiki_bp)
 
     # disponibiliza personagem ativo + gold em todos os templates
     @app.context_processor

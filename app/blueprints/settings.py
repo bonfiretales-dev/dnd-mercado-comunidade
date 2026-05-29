@@ -2,7 +2,8 @@ from flask import Blueprint, render_template, redirect, url_for, request, flash,
 from flask_login import login_required, current_user
 
 from app.extensions import db
-from app.models import Character, Profession, CharacterProfession
+from app.models import Character, Profession, CharacterProfession, Material
+from app.services import inventory
 
 bp = Blueprint("settings", __name__)
 
@@ -121,4 +122,24 @@ def debug_level_up():
     char.level += 5
     db.session.commit()
     flash(f"{char.name} subiu para o nivel {char.level} (debug).", "info")
+    return redirect(url_for("settings.index"))
+
+
+@bp.route("/configuracoes/debug/materiais", methods=["POST"])
+@login_required
+def debug_grant_materials():
+    # Ferramenta de teste: da 20 de CADA material do jogo ao personagem ativo,
+    # para experimentar combinacoes de forja sem precisar coletar tudo.
+    if not current_app.config["DEBUG_TIMER"]:
+        flash("Disponivel apenas em modo debug.", "warning")
+        return redirect(url_for("settings.index"))
+    if not current_user.active_character_id:
+        flash("Selecione um personagem ativo.", "danger")
+        return redirect(url_for("settings.index"))
+    char = db.session.get(Character, current_user.active_character_id)
+    materials = Material.query.all()
+    for mat in materials:
+        inventory.add_quantity(char.id, mat.id, 20)
+    db.session.commit()
+    flash(f"+20 de cada material ({len(materials)} tipos) no inventario de {char.name} (debug).", "info")
     return redirect(url_for("settings.index"))

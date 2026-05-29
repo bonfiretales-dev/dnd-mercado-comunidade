@@ -40,8 +40,8 @@
         <tr>
           <td>{{ mat.name }}</td>
           <td>{% if mat.element %}<span class="elem-tag">{{ mat.element.name }}</span>{% else %}&mdash;{% endif %}</td>
-          <td><span class="rarity-{{ (mat.rarity or '')|replace(' ', '-') }}">{{ mat.rarity or '&mdash;' }}</span></td>
-          <td>{{ mat.tier or '&mdash;' }}</td>
+          <td><span class="rarity-{{ (mat.rarity or '')|replace(' ', '-') }}">{{ mat.rarity or '&mdash;'|safe }}</span></td>
+          <td>{{ mat.tier or '&mdash;'|safe }}</td>
           <td>
             <form method="post" action="{{ url_for('work.coletar', key=prof.key) }}">
               <input type="hidden" name="material_id" value="{{ mat.id }}">
@@ -58,6 +58,110 @@
   {% endif %}
   {% endif %}
 
+  {% if prof.category == "artesao" %}
+  {% set kind_labels = {"arma": "Armas", "armadura": "Armaduras", "escudo": "Escudos"} %}
+  <h2>Seu estoque de materiais (por tier)</h2>
+  <p class="muted">
+    <strong>Regra dos 20</strong> (materiais do mesmo tier):
+    Arma {{ forge_split["arma"][0] }}/{{ forge_split["arma"][1] }}/{{ forge_split["arma"][2] }}
+    &middot; Armadura {{ forge_split["armadura"][0] }}/{{ forge_split["armadura"][1] }}/{{ forge_split["armadura"][2] }}
+    &middot; Escudo {{ forge_split["escudo"][0] }}/{{ forge_split["escudo"][1] }}/{{ forge_split["escudo"][2] }}
+    (neutro / especifico / reagente).
+  </p>
+  {% if forge_stock %}
+    <table>
+      <thead><tr><th>Tier</th><th>Neutro</th><th>Especifico</th><th>Reagente</th></tr></thead>
+      <tbody>
+        {% for t in forge_tiers %}
+          {% set n = forge_stock.get(("neutro", t), 0) %}
+          {% set e = forge_stock.get(("especifico", t), 0) %}
+          {% set r = forge_stock.get(("reagente", t), 0) %}
+          {% if n or e or r %}
+          <tr><td>T{{ t }}</td><td>{{ n }}</td><td>{{ e }}</td><td>{{ r }}</td></tr>
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Sem materia-prima. Colete materiais na aba Trabalhar antes de forjar.</p>
+  {% endif %}
+
+  <h2>Bases forjaveis</h2>
+  {% for k in ["arma", "armadura", "escudo"] %}
+    {% set group = bases|selectattr("kind", "equalto", k)|list %}
+    {% if group %}
+    <h3>{{ kind_labels[k] }}</h3>
+    <table>
+      <thead>
+        <tr><th>Base</th><th>Dano / CA</th><th>Propriedades</th><th>Maestrias</th><th>Forjar</th></tr>
+      </thead>
+      <tbody>
+        {% for b in group %}
+        <tr>
+          <td>
+            {{ b.name }}
+            {% if b.str_req %}<span class="chip" title="Forca minima">FOR {{ b.str_req }}</span>{% endif %}
+            {% if b.stealth_disadv %}<span class="chip" title="Desvantagem em Furtividade">Furt&minus;</span>{% endif %}
+          </td>
+          <td>
+            {% if b.kind == "arma" %}{{ b.damage or '&mdash;'|safe }} {{ b.damage_type or '' }}
+            {% else %}CA {{ b.armor_class or '&mdash;'|safe }}{% endif %}
+          </td>
+          <td class="muted">{{ b.properties or '&mdash;'|safe }}</td>
+          <td class="muted">{{ b.masteries or '&mdash;'|safe }}</td>
+          <td>
+            <form method="get" action="{{ url_for('work.forjar_select', key=prof.key) }}"
+                  style="display:flex;gap:6px;align-items:center;">
+              <input type="hidden" name="base_template_id" value="{{ b.id }}">
+              <select name="tier" style="width:auto;">
+                {% for t in forge_tiers %}<option value="{{ t }}">T{{ t }}</option>{% endfor %}
+              </select>
+              <button class="btn btn-sm btn-primary" {% if active_job or not learned %}disabled{% endif %}>Forjar&hellip;</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  {% endfor %}
+  {% if active_job %}<p class="muted">Termine o trabalho atual antes de iniciar uma nova forja.</p>{% endif %}
+  {% endif %}
+
+  {% if prof.category == "encantamento" %}
+  <h2>Itens crus para encantar</h2>
+  <p class="muted">O tier do item vira a raridade; o encantamento adiciona efeitos em 3 slots
+    dentro do que a raridade permite (bonus / dano-resistencia / magia-efeito).</p>
+  {% if cru_items %}
+    <table>
+      <thead>
+        <tr><th>Item</th><th>Tipo</th><th>Tier</th><th>Elemento</th><th>Valor</th><th>Encantar</th></tr>
+      </thead>
+      <tbody>
+        {% for it in cru_items %}
+        <tr>
+          <td><strong>{{ it.name_generated }}</strong></td>
+          <td><span class="chip">{{ it.base_type or '&mdash;'|safe }}</span></td>
+          <td>{{ it.tier or '&mdash;'|safe }}</td>
+          <td>{% if it.element and it.element.name != 'Normal' %}<span class="elem-tag">{{ it.element.name }}</span>{% else %}<span class="muted">Normal</span>{% endif %}</td>
+          <td class="gold">{{ it.gold_value }}</td>
+          <td>
+            <form method="get" action="{{ url_for('work.encantar_select', key=prof.key) }}">
+              <input type="hidden" name="item_id" value="{{ it.id }}">
+              <button class="btn btn-sm btn-primary" {% if active_job or not learned %}disabled{% endif %}>Encantar&hellip;</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if active_job %}<p class="muted">Termine o trabalho atual antes de encantar.</p>{% endif %}
+  {% else %}
+    <p class="muted">Voce nao tem itens crus. Forje algo no Ferreiro antes de encantar.</p>
+  {% endif %}
+  {% endif %}
+
+  {% if prof.category == "coleta" %}
   <h2>Inventario relevante</h2>
   {% if inventory %}
     <table>
@@ -66,7 +170,7 @@
         {% for name, qty, rarity in inventory %}
         <tr>
           <td>{{ name }}</td>
-          <td><span class="rarity-{{ (rarity or '')|replace(' ', '-') }}">{{ rarity or '&mdash;' }}</span></td>
+          <td><span class="rarity-{{ (rarity or '')|replace(' ', '-') }}">{{ rarity or '&mdash;'|safe }}</span></td>
           <td>{{ qty }}</td>
         </tr>
         {% endfor %}
@@ -74,6 +178,7 @@
     </table>
   {% else %}
     <p class="muted">Seu inventario desta profissao esta vazio. Colete materiais para preencher.</p>
+  {% endif %}
   {% endif %}
 </section>
 

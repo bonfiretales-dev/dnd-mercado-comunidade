@@ -100,7 +100,7 @@ FAMILY_AFFINITY = {
 ENCHANT_NAME = {
     "Eletrico": "RAIO", "Fogo": "FOGO", "Gelo": "GELO", "Acido": "ACIDO",
     "Veneno": "VENENO", "Necrotico": "MORTE", "Radiante": "LUZ",
-    "Psiquico": "MENTE", "Trovao": "TROVAO", "Energia": "ARCANO", "Normal": "FORCA",
+    "Psiquico": "MENTE", "Trovao": "TROVAO", "Energia": "ARCANO", "Normal": "Obra-prima",
 }
 
 RARITY_TO_TIER = {  # raridade textual -> tier numerico aproximado (planilha de materiais)
@@ -314,6 +314,42 @@ def gapfill_elements(elements):
     return created
 
 
+def gapfill_element_tiers(elements):
+    """Garante >=1 material por elemento em CADA tier (1..6).
+
+    A planilha cobre so parte da grade elemento x tier; aqui criamos os materiais
+    tematicos curados (seed/generated_materials.py) para os buracos restantes,
+    alternando a fonte metal/madeira/erva. Idempotente: so cria o que falta.
+    """
+    from seed.generated_materials import (
+        GENERATED, SOURCE_ROLE, TIER_RARITY, ELEMENT_AFFINITY,
+    )
+    covered = {(m.element_id, m.tier) for m in Material.query.all()
+               if m.element_id and m.tier}
+    created = []
+    for spec in GENERATED:
+        elem = elements.get(spec["element"])
+        if elem is None or (elem.id, spec["tier"]) in covered:
+            continue
+        if Material.query.filter_by(name=spec["name"]).first():
+            continue
+        role, source_prof, _ = SOURCE_ROLE[spec["source"]]
+        rarity = TIER_RARITY[spec["tier"]]
+        sell, buy = _material_price(rarity)
+        db.session.add(Material(
+            name=spec["name"], rarity=rarity, tier=spec["tier"], role=role,
+            element_id=elem.id,
+            affinity_raw=ELEMENT_AFFINITY.get(spec["element"], spec["element"]),
+            source_profession=source_prof, description=spec["lore"],
+            weapon_effect=spec["effect"], armor_effect=spec["effect"],
+            sell_price=sell, buy_price=buy,
+        ))
+        covered.add((elem.id, spec["tier"]))
+        created.append(spec["name"])
+    db.session.flush()
+    return created
+
+
 def seed_enchantments(elements):
     n = 0
     for name, elem in elements.items():
@@ -338,19 +374,26 @@ def run(verbose=True):
         by_name = seed_materials_from_sheet(elements)
         n_recipes = seed_ferreiro_recipes(professions, elements, by_name)
         created = gapfill_elements(elements)
+        created_tiers = gapfill_element_tiers(elements)
         n_ench = seed_enchantments(elements)
         db.session.commit()
         if verbose:
             print("Seed concluido:")
             print(f"  profissoes : {Profession.query.count()}")
             print(f"  elementos  : {Element.query.count()}")
-            print(f"  materiais  : {Material.query.count()}  (gap-fill criou: {created or '-'})")
+            print(f"  materiais  : {Material.query.count()}  (gap-fill elemento: {created or '-'})")
+            print(f"  gap-fill elemento x tier: +{len(created_tiers)} material(is)")
             print(f"  receitas   : {n_recipes}")
             print(f"  encantos   : {n_ench}")
             # sanity: cada elemento tem material?
             faltam = [e.name for e in Element.query.all()
                       if not Material.query.filter_by(element_id=e.id).first()]
             print(f"  elementos sem material: {faltam or 'nenhum (ok)'}")
+            # sanity: cada (elemento x tier 1..6) tem material?
+            faltam_grade = [f"{e.name} T{t}" for e in Element.query.all()
+                            for t in range(1, 7)
+                            if not Material.query.filter_by(element_id=e.id, tier=t).first()]
+            print(f"  grade elemento x tier sem material: {faltam_grade or 'nenhum (ok)'}")
 
 
 if __name__ == "__main__":

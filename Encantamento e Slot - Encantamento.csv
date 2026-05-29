@@ -1,0 +1,39 @@
+Armas,,,,
+,,Patama de Poder do Slot,,
+,Slot de Poder,Arma +1/+2/+3,Dados de Dano,Efeito
+Comum,1+,,,Truque
+Incomum,2+,Arma +1,1d6,Primeiro Círculo
+Raro Menor,3+,Arma +2,2d6,Segundo Círculo
+Raro Maior,4+,,,Terceiro Círculo
+Muito Raro Menor,5+,Arma +3,3d6,Quarto Círculo
+Lendario Menor,6+,,,Quinto Círculo
+,,,,
+Munição,,,,
+,,Patama de Poder do Slot,,
+,Slot de Poder,Arma +1/+2/+3,Dados de Dano,Efeito
+Comum Menor,1+,Munição +1,1d6 situacional,-
+Comum Maior,2+,-,-,-
+Incomum,3+,Munição +2,2d6 situacional,Truque
+Raro,4+,-,-,Primeiro Círculo
+Muito Raro,5+,Munição +3,3d6 situacional,Segundo Círculo
+Lendario,6+,-,-,Terceiro Círculo
+,,,,
+Armadura,,,,
+,,Patama de Poder do Slot,,
+,Slot de Poder,Armadura +1/+2/+3,Dados de Dano,Efeito
+Comum,1+,-,-,-
+Incomum,2+,-,-,Efeito Tier 1
+Raro Menor,3+,Armadura +1,Resistência,-
+Raro Maior,4+,-,-,Efeito Tier 2
+Muito Raro Menor,5+,Armadura +2,-,-
+Lendario Menor,6+,Armadura +3,-,Efeito Tier 3
+,,,,
+Escudo,,,,
+,,Patama de Poder do Slot,,
+,Slot de Poder,Escudo +1/+2/+3,Dados de Dano,Efeito
+Comum,1+,-,-,-
+Incomum,2+,Armadura +1,-,Efeito Tier 1
+Raro Menor,3+,-,Resistência,-
+Raro Maior,4+,Armadura +2,-,Efeito Tier 2
+Muito Raro Menor,5+,Armadura +3,-,-
+Lendario Menor,6+,-,-,Efeito Tier 3

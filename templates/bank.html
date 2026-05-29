@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Banco - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <h1>Banco de {{ char.name }}</h1>
+  <p class="lead">Sua carteira e o extrato das suas negociacoes no mercado.</p>
+
+  <div class="card stat" style="margin: 18px 0; max-width: 320px;">
+    <div class="stat-label">Carteira</div>
+    <div class="stat-value gold">&#128176; {{ '{:,}'.format(char.gold).replace(',', '.') }}</div>
+  </div>
+
+  <h2>Extrato</h2>
+  {% if txs %}
+    <table>
+      <thead>
+        <tr><th>Quando</th><th>Operacao</th><th>Descricao</th><th>Valor</th></tr>
+      </thead>
+      <tbody>
+        {% for t in txs %}
+        {% set is_buyer = (t.buyer_id == char.id) %}
+        <tr>
+          <td class="muted">{{ t.created_at.strftime('%d/%m %H:%M') if t.created_at else '&mdash;'|safe }}</td>
+          <td>
+            {% if is_buyer %}<span class="chip">Compra</span>
+            {% else %}<span class="chip">Venda</span>{% endif %}
+          </td>
+          <td>{{ t.description or '&mdash;'|safe }}</td>
+          <td style="color: {{ 'var(--red)' if is_buyer else 'var(--green)' }};">
+            {{ '-' if is_buyer else '+' }}{{ t.price }}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <div class="card" style="margin: 18px 0;">
+      <p class="muted">Sem movimentacoes ainda. Compre ou venda no mercado para gerar extrato.</p>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

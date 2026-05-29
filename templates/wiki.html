@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Wiki - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <h1>Wiki</h1>
+  <p class="lead">Referencia do mundo: materia-prima e encantamentos.</p>
+
+  <div class="cta-row" style="margin: 8px 0 18px;">
+    <button class="btn btn-primary" id="tab-mat-btn" type="button" onclick="wikiTab('mat')">
+      Materiais ({{ materials|length }})
+    </button>
+    <button class="btn" id="tab-ench-btn" type="button" onclick="wikiTab('ench')">
+      Encantamentos ({{ enchantments|length }})
+    </button>
+  </div>
+
+  <!-- ============================== MATERIAIS ============================== -->
+  <div id="tab-mat">
+    <div class="card" style="margin-bottom:14px; display:flex; gap:18px; flex-wrap:wrap; align-items:flex-end;">
+      <div>
+        <label for="f-tier">Tier</label>
+        <select id="f-tier" style="width:auto;" onchange="wikiFilter()">
+          <option value="">Todos</option>
+          {% for t in tiers %}<option value="{{ t }}">T{{ t }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="f-elem">Elemento</label>
+        <select id="f-elem" style="width:auto;" onchange="wikiFilter()">
+          <option value="">Todos</option>
+          {% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-sm" type="button" onclick="wikiClear()">Limpar filtros</button>
+      <div class="muted" id="mat-count" style="margin-left:auto;"></div>
+    </div>
+
+    <table id="mat-table">
+      <thead>
+        <tr>
+          <th>Material</th><th>Elemento</th><th>Tier</th><th>Raridade</th>
+          <th>Fonte</th><th>Efeito</th><th>Descricao</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in materials %}
+        <tr data-tier="{{ m.tier }}" data-elem="{{ m.element }}">
+          <td><strong>{{ m.name }}</strong></td>
+          <td>
+            {% if m.element != 'Normal' %}<span class="elem-tag">{{ m.element }}</span>
+            {% else %}<span class="muted">Normal</span>{% endif %}
+          </td>
+          <td>{{ m.tier }}</td>
+          <td>{{ m.rarity }}</td>
+          <td class="muted">{{ m.source }}</td>
+          <td class="muted">{{ m.effect or '&mdash;'|safe }}</td>
+          <td class="muted">{{ m.description or '&mdash;'|safe }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted" id="mat-empty" style="display:none;">Nenhum material com esses filtros.</p>
+  </div>
+
+  <!-- ============================ ENCANTAMENTOS =========================== -->
+  <div id="tab-ench" style="display:none;">
+    <div class="card" style="margin-bottom:14px;">
+      <p class="muted">
+        O <strong>Encantador</strong> aplica efeitos em 3 slots conforme a raridade do item.
+        Abaixo: os encantamentos elementais, as magias-assinatura por elemento (slot Efeito de
+        armas) e os efeitos defensivos por tier (slot Efeito de armadura/escudo).
+      </p>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Encantamento</th><th>Elemento</th><th>Nivel max</th><th>Efeito</th></tr>
+      </thead>
+      <tbody>
+        {% for e in enchantments %}
+        <tr>
+          <td><strong>{{ e.name }}</strong></td>
+          <td>
+            {% if e.element %}<span class="elem-tag">{{ e.element.name }}</span>
+            {% else %}<span class="muted">&mdash;</span>{% endif %}
+          </td>
+          <td>{{ e.max_level }}</td>
+          <td class="muted">{{ e.effect_desc or '&mdash;'|safe }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:20px;">Magias por elemento <span class="muted">(slot Efeito de armas)</span></h3>
+    <table>
+      <thead><tr><th>Elemento</th><th>Magia</th><th>Descricao</th></tr></thead>
+      <tbody>
+        {% for s in element_spells %}
+        <tr>
+          <td>{% if s.element != 'Normal' %}<span class="elem-tag">{{ s.element }}</span>{% else %}<span class="muted">Normal</span>{% endif %}</td>
+          <td>{% if s.spell %}<strong>{{ s.spell }}</strong>{% else %}<span class="muted">&mdash; (Normal nao da magia)</span>{% endif %}</td>
+          <td class="muted">{{ s.desc or '&mdash;'|safe }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:20px;">Efeitos defensivos por tier <span class="muted">(slot Efeito de armadura/escudo)</span></h3>
+    <table>
+      <thead><tr><th>Tier</th><th>Efeito</th><th>Descricao</th></tr></thead>
+      <tbody>
+        {% for d in defensive %}
+        <tr><td>Tier {{ d.tier }}</td><td><strong>{{ d.name }}</strong></td><td class="muted">{{ d.desc }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function wikiTab(which) {
+  var mat = which === 'mat';
+  document.getElementById('tab-mat').style.display = mat ? '' : 'none';
+  document.getElementById('tab-ench').style.display = mat ? 'none' : '';
+  document.getElementById('tab-mat-btn').className = mat ? 'btn btn-primary' : 'btn';
+  document.getElementById('tab-ench-btn').className = mat ? 'btn' : 'btn btn-primary';
+}
+function wikiFilter() {
+  var tier = document.getElementById('f-tier').value;
+  var elem = document.getElementById('f-elem').value;
+  var rows = document.querySelectorAll('#mat-table tbody tr');
+  var shown = 0;
+  rows.forEach(function (r) {
+    var ok = (!tier || r.dataset.tier === tier) && (!elem || r.dataset.elem === elem);
+    r.style.display = ok ? '' : 'none';
+    if (ok) shown++;
+  });
+  document.getElementById('mat-count').textContent = shown + ' de ' + rows.length + ' materiais';
+  document.getElementById('mat-empty').style.display = shown ? 'none' : '';
+}
+function wikiClear() {
+  document.getElementById('f-tier').value = '';
+  document.getElementById('f-elem').value = '';
+  wikiFilter();
+}
+document.addEventListener('DOMContentLoaded', wikiFilter);
+</script>
+{% endblock %}
