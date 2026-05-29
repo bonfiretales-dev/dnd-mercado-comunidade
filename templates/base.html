@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Mercado da Comunidade{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <a href="/">&#9876;&#65039; Mercado da Comunidade</a>
+      {% if debug_timer %}<span class="badge-debug" title="Timers de 60s">DEBUG</span>{% endif %}
+    </div>
+
+    <nav class="tabs">
+      <a href="/trabalhar"      class="{{ 'active' if request.path.startswith('/trabalhar') or request.path.startswith('/profissao') else '' }}">Trabalhar</a>
+      <a href="/comprar"        class="{{ 'active' if request.path.startswith('/comprar') else '' }}">Comprar</a>
+      <a href="/banco"          class="{{ 'active' if request.path.startswith('/banco') else '' }}">Banco</a>
+      <a href="/wiki"           class="{{ 'active' if request.path.startswith('/wiki') else '' }}">Wiki</a>
+      <a href="/configuracoes"  class="{{ 'active' if request.path.startswith('/configuracoes') else '' }}">Config</a>
+    </nav>
+
+    <div class="user-box">
+      {% if current_user.is_authenticated %}
+        {% if active_character %}
+          <span class="char-name">{{ active_character.name }}</span>
+          <span class="gold">&#128176; {{ '{:,}'.format(active_character.gold).replace(',', '.') }}</span>
+        {% else %}
+          <span class="char-name muted">sem personagem</span>
+        {% endif %}
+        <a class="btn-link" href="/logout">Sair</a>
+      {% else %}
+        <a class="btn-link" href="/login">Entrar</a>
+        <a class="btn-link" href="/register">Registrar</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="content">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flashes">
+          {% for category, msg in messages %}
+            <div class="flash flash-{{ category }}">{{ msg }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

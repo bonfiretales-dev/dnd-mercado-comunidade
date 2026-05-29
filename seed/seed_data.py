@@ -1,0 +1,357 @@
+"""Popula o banco a partir dos documentos-fonte.
+
+Estrategia: em vez de transcrever 108 receitas na mao, este seed *le* as tabelas
+de `Profissao_Ferreiro.docx` e `Folha de calculo sem nome.xlsx` em tempo de seed
+(usando seed/parsers.py) e gera profissoes, elementos, materiais, receitas e
+encantamentos. Qualquer material citado numa receita que ainda nao exista e
+criado na hora.
+
+Rode:  python -m seed.seed_data       (a partir da raiz do projeto)
+"""
+import os
+import re
+
+from app import create_app
+from app.extensions import db
+from app.models import (
+    Element, Material, Profession, Recipe, Enchantment,
+)
+from seed.parsers import read_xlsx, docx_tables
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MATERIALS_XLSX = os.path.join(BASE, "Folha de cálculo sem nome.xlsx")
+FERREIRO_DOCX = os.path.join(BASE, "Profissao_Ferreiro.docx")
+
+ROMAN = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6}
+
+# ------------------------------------------------------------------ #
+#  Os 11 elementos exigidos + rotulo de resistencia                  #
+# ------------------------------------------------------------------ #
+ELEMENTS = [
+    "Eletrico", "Fogo", "Gelo", "Acido", "Veneno", "Necrotico",
+    "Radiante", "Psiquico", "Trovao", "Energia", "Normal",
+]
+
+
+# ================================================================== #
+#  >>> PONTO DE CONTRIBUICAO DO USUARIO  (modo learning) <<<         #
+#  Mapeamento  afinidade(documento) -> elemento(jogo).               #
+#  Veja a explicacao + trade-offs na conversa. Edite a vontade.      #
+# ================================================================== #
+def affinity_to_element(affinity_raw, material_name=""):
+    """Recebe a afinidade crua do documento (ex.: 'Tempestade', 'Lunar, Celestial')
+    e o nome do material, e devolve UM dos 11 elementos de `ELEMENTS`.
+
+    Por que isto importa: os documentos usam ~28 afinidades tematicas
+    (Base, Arcano, Umbral, Tempestade, ...), mas o jogo precisa de exatamente
+    11 elementos para o nome do item ("Resistencia a <Elemento>"). Esta funcao
+    e a ponte. Alguns casos tem mais de uma leitura valida:
+      - 'Tempestade' pode virar Eletrico OU Trovao (Voltarita=eletrico,
+        Casca Trovao=trovao) -> precisa olhar o NOME do material.
+      - 'Agua'/'Frio' -> Gelo;  'Igneo'/'Infernal'/'Calor' -> Fogo.
+      - 'Arcano'/'Etereo'/'Draconico'/'Feerico' -> Energia.
+      - 'Celestial'/'Lunar'/'Espiritual'/'Sol' -> Radiante.
+      - 'Umbral'/'Vampirico' -> Necrotico;  'Corrosivo' -> Acido.
+      - 'Base'/'Natural'/'Industrial'/'Terra'/'Vigor'/'Ar' -> Normal.
+    Veneno nao tem material na planilha (sera preenchido por gap-fill depois).
+
+    DICA: normalize o texto (minusculo, sem acento) e cheque tokens.
+    """
+    raw = (affinity_raw or "").lower()
+    name = (material_name or "").lower()
+
+    # Caso especial: a afinidade "Tempestade" se divide entre Eletrico e Trovao
+    if "trov" in name or "casca trov" in name:
+        return "Trovao"
+    if "voltar" in name:
+        return "Eletrico"
+
+    table = [
+        (("corros",), "Acido"),
+        (("igneo", "ígneo", "infernal", "fogo", "calor", "sol"), "Fogo"),
+        (("frio", "agua", "água"), "Gelo"),
+        (("tempestade",), "Eletrico"),
+        (("psiqu", "psíqu"), "Psiquico"),
+        (("umbral", "vampir", "vampír"), "Necrotico"),
+        (("celest", "lunar", "espiritual"), "Radiante"),
+        (("arcano", "etereo", "etéreo", "dracon", "dracôn", "feeri", "feéri"), "Energia"),
+    ]
+    for needles, elem in table:
+        if any(n in raw for n in needles):
+            return elem
+    return "Normal"
+# ================================================================== #
+#  <<< FIM DO PONTO DE CONTRIBUICAO >>>                              #
+# ================================================================== #
+
+
+# afinidade tematica default p/ insumos criados (que nao estao na planilha),
+# de acordo com a familia da receita do Ferreiro.
+FAMILY_AFFINITY = {
+    "Neutra": "Base",
+    "Lunar": "Lunar",
+    "Solar": "Celestial",
+    "Umbral": "Umbral",
+    "Cromatica": "Arcano",
+    "Onirica": "Psiquico",
+}
+
+# nome do encantamento (sufixo do item) por elemento. Ex.: nivel 3 de Radiante -> "3 LUZ"
+ENCHANT_NAME = {
+    "Eletrico": "RAIO", "Fogo": "FOGO", "Gelo": "GELO", "Acido": "ACIDO",
+    "Veneno": "VENENO", "Necrotico": "MORTE", "Radiante": "LUZ",
+    "Psiquico": "MENTE", "Trovao": "TROVAO", "Energia": "ARCANO", "Normal": "FORCA",
+}
+
+RARITY_TO_TIER = {  # raridade textual -> tier numerico aproximado (planilha de materiais)
+    "comum": 1, "incomum": 2, "raro": 4, "muito raro": 5, "lendario": 6, "lendário": 6,
+}
+
+
+def _int_po(s):
+    """'1.340 PO' -> 1340 ; '80 PO' -> 80 ; '—' -> 0."""
+    digits = re.sub(r"[^\d]", "", s or "")
+    return int(digits) if digits else 0
+
+
+def _qty_name(cell):
+    """'8x Ferro' -> (8, 'Ferro'). 'Ferro' -> (0, 'Ferro')."""
+    m = re.match(r"\s*(\d+)\s*x\s*(.+)", cell or "", re.I)
+    if m:
+        return int(m.group(1)), m.group(2).strip()
+    return 0, (cell or "").strip()
+
+
+# ------------------------------------------------------------------ #
+def seed_professions():
+    profs = [
+        ("minerador", "Minerador", "coleta", "Sabedoria",
+         "Extrai metais e minerios das montanhas e cavernas. Base da linhagem de ferro do Ferreiro."),
+        ("lenhador", "Lenhador", "coleta", "Sabedoria",
+         "Colhe madeiras nobres e estruturais das florestas."),
+        ("herbalista", "Herbalista", "coleta", "Sabedoria",
+         "Coleta ervas, flores e fungos para consumiveis e reagentes."),
+        ("cacador", "Cacador", "coleta", "Destreza",
+         "Rastreia bestas e extrai glandulas, couros e reagentes animais."),
+        ("ferreiro", "Ferreiro", "artesao", "Forca",
+         "Forja bases de armas, armaduras e escudos a partir de 20 materiais do mesmo tier."),
+        ("alquimista", "Alquimista", "artesao", "Inteligencia",
+         "Refina insumos: ligas, oleos, resinas e reagentes de forja."),
+        ("encantador", "Encantador", "encantamento", "Inteligencia",
+         "Desperta o poder: consome uma base crua + insumos e gera o item final encantado."),
+    ]
+    out = {}
+    for key, name, cat, attr, desc in profs:
+        p = Profession(key=key, name=name, category=cat, attribute=attr, description=desc)
+        db.session.add(p)
+        out[key] = p
+    db.session.flush()
+    return out
+
+
+def seed_elements():
+    out = {}
+    for name in ELEMENTS:
+        e = Element(name=name, resistance_label=f"Resistencia a {name}")
+        db.session.add(e)
+        out[name] = e
+    db.session.flush()
+    return out
+
+
+def _material_price(rarity):
+    """Preco setado simples por raridade (compra=venda*2 aprox.)."""
+    base = {"comum": 20, "incomum": 60, "raro": 200, "muito raro": 600}.get(
+        (rarity or "").lower(), 40)
+    return base, base * 2  # (sell_price, buy_price)
+
+
+def seed_materials_from_sheet(elements):
+    """Le os 3 segmentos da planilha e cria Material por linha de conteudo."""
+    grid = read_xlsx(MATERIALS_XLSX)["Folha1"]
+    segment_source = ["minerador", "lenhador", "herbalista"]  # ordem dos cabecalhos
+    seg = -1
+    by_name = {}
+    for row in grid:
+        if not any(c.strip() for c in row):
+            continue
+        if row[0].strip() == "Nome":
+            seg += 1
+            continue
+        if seg < 0:
+            continue
+        name = row[0].strip()
+        rarity = (row[1].strip() if len(row) > 1 else "") or "Comum"
+        affinity = row[2].strip() if len(row) > 2 else ""
+        desc = row[3].strip() if len(row) > 3 else ""
+        weapon = row[4].strip() if len(row) > 4 else ""
+        # herbalista nao tem coluna Armadura; layout: Nome|Rar|Afin|Desc|Habilidade|Locais
+        if seg == 2:
+            armor, locations = "", (row[5].strip() if len(row) > 5 else "")
+        else:
+            armor = row[5].strip() if len(row) > 5 else ""
+            locations = row[6].strip() if len(row) > 6 else ""
+        elem_name = affinity_to_element(affinity, name)
+        sell, buy = _material_price(rarity)
+        m = Material(
+            name=name, rarity=rarity, tier=RARITY_TO_TIER.get(rarity.lower(), 1),
+            role="neutro" if seg == 0 else "especifico",
+            element_id=elements[elem_name].id, affinity_raw=affinity,
+            source_profession=segment_source[min(seg, 2)],
+            description=desc, weapon_effect=weapon, armor_effect=armor,
+            locations=locations, sell_price=sell, buy_price=buy,
+        )
+        db.session.add(m)
+        by_name[name] = m
+    db.session.flush()
+    return by_name
+
+
+def _get_or_create_material(by_name, elements, name, role, tier, family, source="alquimista"):
+    """Garante que um material citado numa receita exista; cria se faltar."""
+    if name in by_name:
+        return by_name[name]
+    affinity = FAMILY_AFFINITY.get(family, "Base")
+    elem_name = affinity_to_element(affinity, name)
+    rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro",
+              5: "Muito Raro", 6: "Lendario"}.get(tier, "Comum")
+    sell, buy = _material_price(rarity)
+    m = Material(
+        name=name, rarity=rarity, tier=tier, role=role,
+        element_id=elements[elem_name].id, affinity_raw=affinity,
+        source_profession=source, description=f"Insumo {role} ({family}) tier {tier}.",
+        sell_price=sell, buy_price=buy,
+    )
+    db.session.add(m)
+    db.session.flush()
+    by_name[name] = m
+    return m
+
+
+def seed_ferreiro_recipes(professions, elements, by_name):
+    tables = docx_tables(FERREIRO_DOCX)
+
+    # tabela 1: tipo de base -> (neutro, especifico, reagente)
+    qty_by_base = {}
+    for row in tables[1][1:]:
+        base = row[0].strip().rstrip("s").lower()  # "Armas" -> "arma"
+        qty_by_base[base] = (_int_po(row[1]), _int_po(row[2]), _int_po(row[3]))
+
+    # tabela 3: tier romano -> (materials_cost, insumos_cost, sale_value)
+    cost_by_tier = {}
+    for row in tables[3]:
+        m = re.match(r"\s*(I|II|III|IV|V|VI)\b", row[0])
+        if not m:
+            continue
+        cost_by_tier[ROMAN[m.group(1)]] = (_int_po(row[1]), _int_po(row[2]), _int_po(row[3]))
+
+    ferreiro_id = professions["ferreiro"].id
+    n = 0
+    for tbl in tables[4:]:  # tabelas 4..21 = receitas
+        header = [c.lower() for c in tbl[0]]
+        if not (header and "base fabricada" in header[1]):
+            continue
+        for row in tbl[1:]:
+            mt = re.match(r"\s*(I|II|III|IV|V|VI)\b", row[0])
+            if not mt:
+                continue
+            tier = ROMAN[mt.group(1)]
+            result_name = row[1].strip()           # "Arma Basico de Ferro Lunar"
+            parts = result_name.split()
+            base_word = parts[0]                     # Arma|Armadura|Escudo
+            base_cat = base_word.lower()
+            # familia = palavra apos "Ferro", senao Neutra
+            family = "Neutra"
+            if "Ferro" in parts:
+                idx = parts.index("Ferro")
+                if idx + 1 < len(parts):
+                    family = parts[idx + 1]
+            nq, sq, rq = qty_by_base.get(base_cat, (0, 0, 0))
+            n_name = _qty_name(row[2])[1]
+            s_name = _qty_name(row[3])[1]
+            r_name = _qty_name(row[4])[1]
+            n_mat = _get_or_create_material(by_name, elements, n_name, "neutro", tier, family, "minerador")
+            s_mat = _get_or_create_material(by_name, elements, s_name, "especifico", tier, family)
+            r_mat = _get_or_create_material(by_name, elements, r_name, "reagente", tier, family)
+            mcost, icost, sale = cost_by_tier.get(tier, (0, 0, 0))
+            rec = Recipe(
+                profession_id=ferreiro_id, base_type=base_word, base_category=base_cat,
+                family=family, tier=tier, result_name=result_name,
+                element_id=s_mat.element_id,   # elemento da base vem do material especifico
+                neutral_material_id=n_mat.id, specific_material_id=s_mat.id,
+                reagent_material_id=r_mat.id, neutral_qty=nq, specific_qty=sq, reagent_qty=rq,
+                materials_cost=mcost, insumos_cost=icost, sale_value=sale,
+            )
+            db.session.add(rec)
+            n += 1
+    db.session.flush()
+    return n
+
+
+def gapfill_elements(elements):
+    """Garante >=1 material por elemento (ex.: Veneno nao existe na planilha)."""
+    created = []
+    flavor = {
+        "Veneno": ("Glandula Peconhenta", "Glandula extraida de bestas peconhentas; base de venenos."),
+        "Trovao": ("Casca Trovao", "Casca seca que estala com eletricidade fraca."),
+        "Eletrico": ("Voltarita", "Metal que conduz eletricidade e carrega estatica."),
+    }
+    for name, elem in elements.items():
+        has = Material.query.filter_by(element_id=elem.id).first()
+        if has:
+            continue
+        mname, desc = flavor.get(name, (f"Essencia de {name}", f"Reagente puro de {name}."))
+        if Material.query.filter_by(name=mname).first():
+            continue
+        sell, buy = _material_price("incomum")
+        db.session.add(Material(
+            name=mname, rarity="Incomum", tier=2, role="reagente",
+            element_id=elem.id, affinity_raw=name, source_profession="cacador",
+            description=desc, sell_price=sell, buy_price=buy,
+        ))
+        created.append(mname)
+    db.session.flush()
+    return created
+
+
+def seed_enchantments(elements):
+    n = 0
+    for name, elem in elements.items():
+        ench_name = ENCHANT_NAME.get(name, name.upper())
+        db.session.add(Enchantment(
+            name=ench_name, element_id=elem.id, max_level=3,
+            rarity_slot="Incomum 2+ / Raro 3+ / Muito Raro 5+",
+            effect_desc=f"Concede Resistencia a {name} e poder elemental crescente por nivel.",
+        ))
+        n += 1
+    db.session.flush()
+    return n
+
+
+def run(verbose=True):
+    app = create_app()
+    with app.app_context():
+        db.drop_all()
+        db.create_all()
+        professions = seed_professions()
+        elements = seed_elements()
+        by_name = seed_materials_from_sheet(elements)
+        n_recipes = seed_ferreiro_recipes(professions, elements, by_name)
+        created = gapfill_elements(elements)
+        n_ench = seed_enchantments(elements)
+        db.session.commit()
+        if verbose:
+            print("Seed concluido:")
+            print(f"  profissoes : {Profession.query.count()}")
+            print(f"  elementos  : {Element.query.count()}")
+            print(f"  materiais  : {Material.query.count()}  (gap-fill criou: {created or '-'})")
+            print(f"  receitas   : {n_recipes}")
+            print(f"  encantos   : {n_ench}")
+            # sanity: cada elemento tem material?
+            faltam = [e.name for e in Element.query.all()
+                      if not Material.query.filter_by(element_id=e.id).first()]
+            print(f"  elementos sem material: {faltam or 'nenhum (ok)'}")
+
+
+if __name__ == "__main__":
+    run()

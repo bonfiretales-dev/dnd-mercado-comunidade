@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Configuracoes{% endblock %}
+
+{% block content %}
+<h1>Configuracoes</h1>
+
+<h2>Personagens</h2>
+<div class="card">
+  {% if characters %}
+  <table>
+    <thead>
+      <tr><th>Nome</th><th>Nivel</th><th>Gold</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for c in characters %}
+      <tr>
+        <td>{{ c.name }}</td>
+        <td>{{ c.level }}</td>
+        <td class="gold">{{ c.gold }}</td>
+        <td>
+          {% if active and c.id == active.id %}
+            <span class="chip" style="color:var(--green)">ativo</span>
+          {% else %}
+            <span class="muted">-</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if not (active and c.id == active.id) %}
+          <form method="post" action="/configuracoes/personagem/{{ c.id }}/ativar" style="margin:0">
+            <button class="btn btn-sm" type="submit">Tornar ativo</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">Nenhum personagem ainda.</p>
+  {% endif %}
+
+  <h2>Novo personagem</h2>
+  <form class="stacked" method="post" action="/configuracoes/personagem/criar">
+    <label for="name">Nome do personagem</label>
+    <input id="name" name="name" required>
+    <div class="cta-row">
+      <button class="btn btn-primary" type="submit">Criar personagem</button>
+    </div>
+  </form>
+</div>
+
+{% if active %}
+<h2>Profissoes de {{ active.name }}</h2>
+<div class="card">
+  <p>
+    Slots de profissao: <strong>{{ active.professions|length }}/{{ slots }}</strong>
+    <span class="muted">(1 slot a cada 5 niveis)</span>
+  </p>
+
+  {% if active.professions %}
+  <ul>
+    {% for cp in active.professions %}
+      <li><strong>{{ cp.profession.name }}</strong>
+        <span class="muted">({{ cp.profession.category }} - {{ cp.profession.attribute }})</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">Esse personagem ainda nao aprendeu nenhuma profissao.</p>
+  {% endif %}
+
+  {% if professions %}
+  <h2>Aprender profissao</h2>
+  <form class="stacked" method="post" action="/configuracoes/profissao/aprender">
+    <label for="profession_id">Profissao</label>
+    <select id="profession_id" name="profession_id" required>
+      {% for p in professions %}
+        <option value="{{ p.id }}">{{ p.name }} ({{ p.category }})</option>
+      {% endfor %}
+    </select>
+    <div class="cta-row">
+      <button class="btn btn-primary" type="submit">Aprender</button>
+    </div>
+  </form>
+  {% else %}
+  <p class="muted">Nenhuma profissao cadastrada ainda (rode o seed dos documentos).</p>
+  {% endif %}
+
+  {% if debug_timer %}
+  <form method="post" action="/configuracoes/personagem/subir-nivel" style="margin-top:16px">
+    <button class="btn btn-sm" type="submit" title="Ferramenta de teste">+5 niveis (debug)</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

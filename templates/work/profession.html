@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ prof.name }} - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <p class="muted"><a href="/trabalhar">&larr; Trabalhar</a></p>
+  <h1>{{ prof.name }}</h1>
+  <p class="lead">
+    <span class="chip">{{ prof.category }}</span>
+    {% if prof.attribute %}<span class="chip">{{ prof.attribute }}</span>{% endif %}
+  </p>
+  {% if prof.description %}<p class="muted">{{ prof.description }}</p>{% endif %}
+
+  {% if not learned %}
+  <div class="card" style="margin: 18px 0;">
+    <p>Voce ainda nao aprendeu <strong>{{ prof.name }}</strong>. Aprenda nas Configuracoes para comecar a trabalhar.</p>
+    <a class="btn btn-primary" href="/configuracoes">Ir para Configuracoes</a>
+  </div>
+  {% endif %}
+
+  {% if active_job %}
+  <div class="card stat" style="margin: 18px 0;">
+    <div class="stat-label">Trabalho em andamento</div>
+    <div class="stat-value" id="job-label">{{ active_job.label or active_job.job_type }}</div>
+    <div class="timer" data-job-id="{{ active_job.id }}" data-seconds="{{ active_job.seconds_left() }}">
+      <span class="timer-text">--:--</span>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if prof.category == "coleta" %}
+  <h2>Materiais coletaveis</h2>
+  {% if materials %}
+    <table>
+      <thead>
+        <tr><th>Material</th><th>Elemento</th><th>Raridade</th><th>Tier</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for mat in materials %}
+        <tr>
+          <td>{{ mat.name }}</td>
+          <td>{% if mat.element %}<span class="elem-tag">{{ mat.element.name }}</span>{% else %}&mdash;{% endif %}</td>
+          <td><span class="rarity-{{ (mat.rarity or '')|replace(' ', '-') }}">{{ mat.rarity or '&mdash;' }}</span></td>
+          <td>{{ mat.tier or '&mdash;' }}</td>
+          <td>
+            <form method="post" action="{{ url_for('work.coletar', key=prof.key) }}">
+              <input type="hidden" name="material_id" value="{{ mat.id }}">
+              <button class="btn btn-sm btn-primary" {% if active_job or not learned %}disabled{% endif %}>Coletar</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% if active_job %}<p class="muted">Termine o trabalho atual antes de iniciar uma nova coleta.</p>{% endif %}
+  {% else %}
+    <p class="muted">Nenhum material coletavel cadastrado para esta profissao.</p>
+  {% endif %}
+  {% endif %}
+
+  <h2>Inventario relevante</h2>
+  {% if inventory %}
+    <table>
+      <thead><tr><th>Material</th><th>Raridade</th><th>Quantidade</th></tr></thead>
+      <tbody>
+        {% for name, qty, rarity in inventory %}
+        <tr>
+          <td>{{ name }}</td>
+          <td><span class="rarity-{{ (rarity or '')|replace(' ', '-') }}">{{ rarity or '&mdash;' }}</span></td>
+          <td>{{ qty }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Seu inventario desta profissao esta vazio. Colete materiais para preencher.</p>
+  {% endif %}
+</section>
+
+{% if active_job %}
+<script src="{{ url_for('static', filename='js/timer.js') }}"></script>
+{% endif %}
+{% endblock %}

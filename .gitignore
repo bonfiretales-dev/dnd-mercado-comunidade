@@ -1,0 +1,31 @@
+# Banco gerado pelo seed (recriavel com `python -m seed`)
+game.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Ambientes virtuais
+.venv/
+venv/
+env/
+
+# Configuracao local de ferramentas / IDE
+.claude/
+.vscode/
+.idea/
+
+# Segredos / ambiente
+.env
+.env.*
+
+# Arquivos temporarios de teste
+_test_*.py
+
+# SO
+Thumbs.db
+.DS_Store

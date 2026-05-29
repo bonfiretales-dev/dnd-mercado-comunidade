@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Entrar{% endblock %}
+
+{% block content %}
+<section class="card" style="max-width:420px;margin:0 auto;">
+  <h1>Entrar</h1>
+  <form class="stacked" method="post" action="/login">
+    <label for="username">Usuario</label>
+    <input id="username" name="username" autocomplete="username" autofocus required>
+
+    <label for="password">Senha</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+
+    <div class="cta-row">
+      <button class="btn btn-primary" type="submit">Entrar</button>
+      <a class="btn" href="/register">Criar conta</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

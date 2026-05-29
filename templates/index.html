@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Painel - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+{% if not current_user.is_authenticated %}
+  <section class="hero">
+    <h1>Coletar &rarr; Forjar &rarr; Encantar</h1>
+    <p class="lead">Um mercado vivo para o seu servidor de RPG. Junte materiais, fabrique
+       bases, encante itens lendarios e negocie gold com toda a comunidade.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="/register">Criar conta</a>
+      <a class="btn" href="/login">Entrar</a>
+    </div>
+  </section>
+
+{% elif not active_character %}
+  <section class="card">
+    <h1>Bem-vindo, {{ current_user.username }}!</h1>
+    <p>Voce ainda nao tem um personagem ativo. Crie um nas configuracoes para comecar.</p>
+    <a class="btn btn-primary" href="/configuracoes">Ir para Configuracoes</a>
+  </section>
+
+{% else %}
+  <section class="dashboard">
+    <h1>Ola, {{ active_character.name }}</h1>
+
+    <div class="grid-cards">
+      <div class="card stat">
+        <div class="stat-label">Carteira</div>
+        <div class="stat-value">&#128176; {{ '{:,}'.format(active_character.gold).replace(',', '.') }} gold</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-label">Nivel</div>
+        <div class="stat-value">{{ active_character.level }}</div>
+      </div>
+      <div class="card stat">
+        <div class="stat-label">Trabalho atual</div>
+        {% if active_job %}
+          <div class="stat-value" id="job-label">{{ active_job.label or active_job.job_type }}</div>
+          <div class="timer" data-job-id="{{ active_job.id }}" data-seconds="{{ active_job.seconds_left() }}">
+            <span class="timer-text">--:--</span>
+          </div>
+        {% else %}
+          <div class="stat-value muted">ocioso</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn btn-primary" href="/trabalhar">Trabalhar</a>
+      <a class="btn" href="/comprar">Mercado</a>
+      <a class="btn" href="/banco">Banco</a>
+    </div>
+  </section>
+
+  {% if active_job %}
+  <script src="{{ url_for('static', filename='js/timer.js') }}"></script>
+  {% endif %}
+{% endif %}
+{% endblock %}

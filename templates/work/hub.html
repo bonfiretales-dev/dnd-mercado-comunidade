@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Trabalhar - Mercado da Comunidade{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <h1>Trabalhar</h1>
+  <p class="lead">Escolha uma profissao para coletar materiais, forjar bases ou encantar itens.</p>
+
+  {% if active_job %}
+  <div class="card stat" style="margin: 18px 0;">
+    <div class="stat-label">Trabalho em andamento</div>
+    <div class="stat-value" id="job-label">{{ active_job.label or active_job.job_type }}</div>
+    <div class="timer" data-job-id="{{ active_job.id }}" data-seconds="{{ active_job.seconds_left() }}">
+      <span class="timer-text">--:--</span>
+    </div>
+    <p class="muted">So e possivel um trabalho por vez. Espere ele terminar para iniciar outro.</p>
+  </div>
+  {% endif %}
+
+  <h2>Suas profissoes</h2>
+  {% if professions %}
+    <div class="grid-cards">
+      {% for prof in professions %}
+      <a class="card" href="{{ url_for('work.profession', key=prof.key) }}">
+        <div class="stat-value">{{ prof.name }}</div>
+        <div class="muted">{{ prof.category }}{% if prof.attribute %} &middot; {{ prof.attribute }}{% endif %}</div>
+      </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="card">
+      <p>Voce ainda nao aprendeu nenhuma profissao.</p>
+      <a class="btn btn-primary" href="/configuracoes">Aprender uma profissao</a>
+    </div>
+  {% endif %}
+</section>
+
+{% if active_job %}
+<script src="{{ url_for('static', filename='js/timer.js') }}"></script>
+{% endif %}
+{% endblock %}
