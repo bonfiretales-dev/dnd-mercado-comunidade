@@ -169,6 +169,13 @@ class BaseTemplate(db.Model):
     # arma: simples_corpo|simples_dist|marcial_corpo|marcial_dist
     # armadura: leve|media|pesada ; escudo: escudo
     category = db.Column(db.String(30))
+    # slot de corpo onde o item e equipado na ficha (externa) — so classificacao/filtro,
+    # NAO ha mecanica de equipar aqui. Provisorio p/ arma/armadura/escudo; reconciliar
+    # com a aba Slot de "Encantamento e Slot.xlsx" quando entrarem os vestiveis (Fase K+).
+    slot = db.Column(db.String(30))                              # Empunhadura|Peitoral|Cabeca|Pescoco|...
+    # profissao de artesao que forja esta base (ferreiro|coureiro|alfaiate|joalheiro|...).
+    # profession() lista as bases por craft_key; cada base pertence a uma cadeia de craft.
+    craft_key = db.Column(db.String(40))
     damage = db.Column(db.String(20))                            # "1d8" (so armas)
     damage_type = db.Column(db.String(20))                       # Cort|Perf|Conc|Fogo (so armas)
     armor_class = db.Column(db.String(20))                       # "11 + Des" / "16" (armaduras/escudo)
@@ -220,8 +227,8 @@ class Item(db.Model):
         efeito pratico (se houver).
         """
         kind = self.base_template.kind if self.base_template else None
-        roles = (("metal", self.neutral_material),
-                 ("material", self.specific_material),
+        roles = (("neutro", self.neutral_material),
+                 ("especifico", self.specific_material),
                  ("reagente", self.reagent_material))
         out = []
         for label, mat in roles:

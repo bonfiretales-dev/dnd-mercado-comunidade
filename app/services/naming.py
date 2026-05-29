@@ -35,6 +35,11 @@ MATERIAL_ADJECTIVE = {
     "Bronze": ("bronzeo", "bronzea"),
 }
 
+# Kinds com nome SIMPLES (sem adjetivo de material) — vestiveis do Coureiro. O elemento/
+# material aparece no inventario (made_of + tag); o nome do item fica curto: "Luvas", "Mascara".
+SIMPLE_NAME_KINDS = {"mascara", "chapeu", "luvas", "botas", "cinto", "bracadeira",
+                     "capa", "asas", "manto", "roupa", "tabardo", "carta", "simbolo"}
+
 
 def _agree(adjective, gender):
     """Resolve um adjetivo (par masc/fem ou string invariavel) p/ a forma do genero.
@@ -93,9 +98,11 @@ def build_item_name(base_template, neutral_material, specific_material=None, enc
     base = base_template.name_clean or base_template.name
     gender = base_template.gender or "m"
     parts = [base]
-    mat = _agree(material_adjective(neutral_material), gender)
-    if mat:
-        parts.append(mat)
+    # vestiveis (Coureiro) usam nome simples ("Luvas"); os demais ganham o adjetivo do material
+    if base_template.kind not in SIMPLE_NAME_KINDS:
+        mat = _agree(material_adjective(neutral_material), gender)
+        if mat:
+            parts.append(mat)
     enc = _agree(enchant_adjective(enchantment), gender)
     if enc:
         parts.append(enc)

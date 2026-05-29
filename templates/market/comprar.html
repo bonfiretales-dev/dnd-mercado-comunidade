@@ -47,6 +47,12 @@
           <option value="Encantado">Encantado</option>
         </select>
       </div>
+      <div>
+        <label for="f-slot">Slot</label>
+        <select id="f-slot" style="width:auto;" onchange="mkFilter()">
+          <option value="">Todos</option>{% for s in slots %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+        </select>
+      </div>
       <button class="btn btn-sm" type="button" onclick="mkClear()">Limpar</button>
       <div class="muted" id="buscar-count" style="margin-left:auto;"></div>
     </div>
@@ -58,7 +64,7 @@
       </thead>
       <tbody>
         {% for o in offers %}
-        <tr data-name="{{ o.search }}" data-tier="{{ o.tier }}" data-elem="{{ o.element }}" data-type="{{ o.type_label }}">
+        <tr data-name="{{ o.search }}" data-tier="{{ o.tier }}" data-elem="{{ o.element }}" data-type="{{ o.type_label }}" data-slot="{{ o.slot }}">
           <td>{{ o.name }}{{ good_detail(o) }}</td>
           <td><span class="chip">{{ o.type_label }}</span></td>
           <td>{{ o.tier or '&mdash;'|safe }}</td>
@@ -186,13 +192,15 @@ function mkFilter() {
   var tier = document.getElementById('f-tier').value;
   var elem = document.getElementById('f-elem').value;
   var type = document.getElementById('f-type').value;
+  var slot = document.getElementById('f-slot').value;
   var rows = document.querySelectorAll('#offers-table tbody tr');
   var shown = 0;
   rows.forEach(function (r) {
     var ok = (!name || r.dataset.name.indexOf(name) >= 0)
           && (!tier || r.dataset.tier === tier)
           && (!elem || r.dataset.elem === elem)
-          && (!type || r.dataset.type === type);
+          && (!type || r.dataset.type === type)
+          && (!slot || r.dataset.slot === slot);
     r.style.display = ok ? '' : 'none';
     if (ok) shown++;
   });
@@ -204,6 +212,7 @@ function mkClear() {
   document.getElementById('f-tier').value = '';
   document.getElementById('f-elem').value = '';
   document.getElementById('f-type').value = '';
+  document.getElementById('f-slot').value = '';
   mkFilter();
 }
 function mkProf() {

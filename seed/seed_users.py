@@ -22,12 +22,12 @@ TEST_USERS = [
     ("encantador", "senha123", "Elara Tecela-Arcana", "encantador"),
 ]
 
-# Personagem de debug: nivel alto (4 slots de profissao), as 3 profissoes do
-# slice e um loadout valido p/ forjar JA (8 neutro + 6 especifico + 6 reagente
+# Personagem de debug: nivel alto (4 slots de profissao), as profissoes do slice +
+# Coureiro, e um loadout valido p/ forjar JA (8 neutro + 6 especifico + 6 reagente
 # = a "regra dos 20" de uma arma tier 1).
 FROST = {
     "login": "frost", "password": "senha123", "char_name": "Frost",
-    "level": 15, "professions": ["minerador", "ferreiro", "encantador"],
+    "level": 20, "professions": ["minerador", "ferreiro", "coureiro", "alfaiate", "encantador"],
     # (role, tier, quantidade, material preferido)  -> 8/6/6 = 20 itens
     "loadout": [
         ("neutro",     1, 8, "Ferro"),

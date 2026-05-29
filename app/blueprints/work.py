@@ -14,7 +14,9 @@ from app.models import (
 from app.services import timers, enchant_rules, enchant_data
 
 # regra dos 20 por tipo de base (neutro/especifico/reagente) — so p/ o indicador
-FORGE_SPLIT = {"arma": (8, 6, 6), "armadura": (10, 5, 5), "escudo": (9, 6, 5)}
+FORGE_SPLIT = {"arma": (8, 6, 6), "armadura": (10, 5, 5), "escudo": (9, 6, 5),
+               "mascara": (4, 2, 2), "chapeu": (4, 2, 2), "luvas": (4, 2, 2),
+               "botas": (4, 2, 2), "cinto": (4, 2, 2), "bracadeira": (4, 2, 2)}
 FORGE_TIERS = [1, 2, 3, 4, 5, 6]
 
 bp = Blueprint("work", __name__)
@@ -65,12 +67,16 @@ def profession(key):
                      .filter_by(source_profession=prof.key)
                      .order_by(Material.tier, Material.name).all())
 
-    # bases forjaveis + estoque por (papel, tier) — apenas artesaos (ferreiro)
+    # bases forjaveis + estoque por (papel, tier) — apenas artesaos
     bases, forge_stock = [], {}
     if prof.category == "artesao":
-        bases = (BaseTemplate.query
-                 .order_by(BaseTemplate.kind, BaseTemplate.category, BaseTemplate.name)
-                 .all())
+        # craft_key e uma lista (CSV) de artesaos que forjam a base. Itens compartilhados
+        # (armaduras leve/media, escudo, arcos/chicote/mangual) ficam no Ferreiro (metal) E no
+        # Coureiro (couro/madeira); o source-block separa os materiais. A economia vem da receita
+        # (profissao, kind, tier). Vestiveis novos sao so do Coureiro.
+        bases = [b for b in (BaseTemplate.query.filter(BaseTemplate.craft_key.isnot(None))
+                 .order_by(BaseTemplate.kind, BaseTemplate.category, BaseTemplate.name).all())
+                 if prof.key in (b.craft_key or "").split(",")]
         stock_rows = (db.session.query(Material.role, Material.tier,
                                        func.sum(CharacterInventory.quantity))
                       .join(Material, CharacterInventory.material_id == Material.id)
@@ -135,24 +141,36 @@ def coletar(key):
     return redirect(url_for("work.profession", key=key))
 
 
-def _forge_recipe(base_kind, tier):
-    """Receita representativa (contagem 8/6/6 + custos) p/ um tipo de base e tier."""
-    base_type = {"arma": "Arma", "armadura": "Armadura", "escudo": "Escudo"}.get(base_kind)
-    return (Recipe.query.filter_by(base_type=base_type, tier=tier, family="Neutra").first()
-            or Recipe.query.filter_by(base_type=base_type, tier=tier).first())
+def _forge_recipe(base_kind, tier, profession_id=None):
+    """Receita representativa (contagem 8/6/6 + custos) p/ um tipo de base e tier.
+
+    Com `profession_id`, restringe as receitas daquela profissao (cada artesao forja
+    so as suas bases) — assim a etapa de selecao casa com o que start_forge vai aceitar.
+    """
+    base_type = timers._KIND_TO_BASE_TYPE.get(base_kind)
+    q = Recipe.query.filter_by(base_type=base_type, tier=tier)
+    if profession_id is not None:
+        q = q.filter_by(profession_id=profession_id)
+    return q.filter_by(family="Neutra").first() or q.first()
 
 
-def _owned_by_role(character_id, role, tier):
+def _owned_by_role(character_id, role, tier, source=None, exclude=None):
     """Materiais que o personagem possui (qtd > 0) de um papel e tier, p/ os dropdowns.
 
+    `source` (allowlist) restringe a uma cadeia — o Ferreiro so ve metais (minerador).
+    `exclude` (denylist) tira fontes que a profissao nao usa — o Alfaiate nao ve minerador.
     Devolve lista de (Material, quantidade_possuida) ordenada por nome.
     """
-    rows = (db.session.query(CharacterInventory, Material)
-            .join(Material, CharacterInventory.material_id == Material.id)
-            .filter(CharacterInventory.character_id == character_id,
-                    CharacterInventory.quantity > 0,
-                    Material.role == role, Material.tier == tier)
-            .order_by(Material.name).all())
+    q = (db.session.query(CharacterInventory, Material)
+         .join(Material, CharacterInventory.material_id == Material.id)
+         .filter(CharacterInventory.character_id == character_id,
+                 CharacterInventory.quantity > 0,
+                 Material.role == role, Material.tier == tier))
+    if source:
+        q = q.filter(Material.source_profession == source)
+    if exclude:
+        q = q.filter(~Material.source_profession.in_(exclude))
+    rows = q.order_by(Material.name).all()
     return [(m, ci.quantity) for ci, m in rows]
 
 
@@ -179,19 +197,28 @@ def forjar_select(key):
         flash("Base ou tier invalido.", "error")
         return redirect(url_for("work.profession", key=key))
 
-    recipe = _forge_recipe(base.kind, tier)
+    recipe = _forge_recipe(base.kind, tier, prof.id)
     if recipe is None:
-        flash(f"Nao ha receita para {base.kind} tier {tier}.", "warning")
+        flash(f"{prof.name} nao tem receita para {base.kind} tier {tier}.", "warning")
         return redirect(url_for("work.profession", key=key))
 
     needs = {"neutro": recipe.neutral_qty or 0,
              "especifico": recipe.specific_qty or 0,
              "reagente": recipe.reagent_qty or 0}
-    options = {role: _owned_by_role(char.id, role, tier) for role in needs}
+    # fonte que a receita espera por papel — o forge_select so oferece materiais dessa
+    # cadeia (Ferreiro = metal/minerador, nao espolios do Cacador).
+    src_by_role = {
+        "neutro": recipe.neutral_material.source_profession if recipe.neutral_material else None,
+        "especifico": recipe.specific_material.source_profession if recipe.specific_material else None,
+        "reagente": recipe.reagent_material.source_profession if recipe.reagent_material else None,
+    }
+    forbidden = timers.FORBIDDEN_SOURCES.get(prof.key)   # denylist (ex.: Alfaiate sem minerador)
+    options = {role: _owned_by_role(char.id, role, tier, src_by_role[role], forbidden) for role in needs}
 
     return render_template(
         "work/forge_select.html", char=char, prof=prof, base=base, tier=tier,
-        needs=needs, options=options, insumos_cost=recipe.insumos_cost or 0,
+        needs=needs, options=options, src_by_role=src_by_role,
+        insumos_cost=recipe.insumos_cost or 0,
         active_job=timers.active_job(char.id), learned=_has_profession(char, prof),
     )
 

@@ -28,12 +28,16 @@ def index():
     bases = (BaseTemplate.query
              .order_by(BaseTemplate.kind, BaseTemplate.category, BaseTemplate.name).all())
     elements = [e.name for e in Element.query.order_by(Element.name).all()]
+    # slots de corpo distintos (p/ o filtro da aba Buscar) — so classificacao
+    slots = [s for (s,) in (db.session.query(BaseTemplate.slot)
+             .filter(BaseTemplate.slot.isnot(None)).distinct()
+             .order_by(BaseTemplate.slot).all()) if s]
     # profissoes de craft (artesao) p/ o planner de materiais
     craft_profs = (Profession.query.filter_by(category="artesao")
                    .order_by(Profession.name).all())
     return render_template(
         "market/comprar.html", char=char, offers=offers, mine=mine,
-        bases=bases, elements=elements, tiers=[1, 2, 3, 4, 5, 6],
+        bases=bases, elements=elements, slots=slots, tiers=[1, 2, 3, 4, 5, 6],
         craft_profs=craft_profs)
 
 

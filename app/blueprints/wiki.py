@@ -12,10 +12,10 @@ from app.services import enchant_data
 
 bp = Blueprint("wiki", __name__)
 
-# fonte de coleta -> rotulo amigavel (metal/madeira/erva = as 3 profissoes de coleta)
+# fonte de coleta -> profissao que coleta (4 profissoes de coleta)
 SOURCE_LABEL = {
-    "minerador": "Metal", "lenhador": "Madeira", "herbalista": "Erva",
-    "alquimista": "Alquimia", "cacador": "Cacador",
+    "minerador": "Minerador", "lenhador": "Lenhador", "herbalista": "Herbalista",
+    "cacador": "Cacador", "alquimista": "Alquimia",
 }
 
 
@@ -39,10 +39,12 @@ def index():
             "tier": m.tier or 0,
             "rarity": m.rarity or "-",
             "source": SOURCE_LABEL.get(m.source_profession, m.source_profession or "-"),
+            "role": m.role or "-",
             "affinity": (m.affinity_raw or "").strip(),
             "effect": _effect(m),
             "description": (m.description or "").strip(),
         })
+    sources = sorted({mm["source"] for mm in materials})
     elements = [e.name for e in Element.query.order_by(Element.name).all()]
     enchantments = Enchantment.query.order_by(Enchantment.name).all()
 
@@ -60,6 +62,7 @@ def index():
         "wiki.html",
         materials=materials,
         elements=elements,
+        sources=sources,
         enchantments=enchantments,
         element_spells=element_spells,
         defensive=defensive,

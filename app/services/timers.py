@@ -29,16 +29,52 @@ def _ensure_idle(character_id):
         raise JobError("Voce ja tem um trabalho em andamento. Espere ele terminar.")
 
 
-def collection_yield(material):
-    """Quantos itens uma coleta rende. Comuns rendem mais; raros, menos."""
-    by_rarity = {"comum": 20, "incomum": 12, "raro": 6, "muito raro": 3}
-    return by_rarity.get((material.rarity or "").lower(), 10)
+# Quantidade coletada por (tier, rank), transcrita de Crafting.xlsx > "Extracao de Recursos".
+# rank 1..6 = Ametista..Diamante (vem do nivel do personagem). Ametista=20 e o piso de qualquer
+# tier; ranks maiores rendem mais e destravam tiers altos. T6 (Lendario) extrapolado do T5.
+COLLECT_QTY = {
+    1: {1: 20, 2: 32, 3: 52, 4: 64, 5: 80, 6: 96},
+    2: {1: 20, 3: 32, 4: 40, 5: 50, 6: 60},
+    3: {1: 20, 4: 24, 5: 30, 6: 36},
+    4: {1: 20, 5: 25, 6: 30},
+    5: {1: 20, 6: 24},
+    6: {1: 20, 6: 24},  # extrapolado
+}
+RANK_NAMES = {1: "Ametista", 2: "Topazio", 3: "Esmeralda", 4: "Ambar", 5: "Rubi", 6: "Diamante"}
+
+
+def rank_from_level(level):
+    """Rank de coleta (1=Ametista .. 6=Diamante) pelo nivel do personagem.
+
+    Faixas alinhadas ao 'um slot de profissao a cada 5 niveis' (ajustaveis).
+    """
+    level = level or 1
+    for threshold, rank in ((20, 6), (17, 5), (13, 4), (9, 3), (5, 2)):
+        if level >= threshold:
+            return rank
+    return 1
+
+
+def collection_yield(material, character=None):
+    """Quantos itens uma coleta rende, pela tabela da planilha: qty(tier, rank).
+
+    Rank vem do nivel (Ametista..Diamante). Celulas vazias usam o melhor rank
+    definido <= o seu (rendimento nao-decrescente; piso 20 = Ametista). E o "vem de monte".
+    """
+    tier = material.tier or 1
+    rank = rank_from_level(character.level if character else 1)
+    row = COLLECT_QTY.get(tier, COLLECT_QTY[1])
+    qty = 20
+    for r in range(1, rank + 1):
+        if r in row:
+            qty = row[r]
+    return qty
 
 
 def start_collection(character, material, profession):
     """Inicia um job de coleta de `material`. Levanta JobError se invalido."""
     _ensure_idle(character.id)
-    qty = collection_yield(material)
+    qty = collection_yield(material, character)
     seconds = Config.stage_seconds()
     now = utcnow()
     job = Job(
@@ -64,32 +100,62 @@ def _complete_collection(job):
 
 
 # ------------------------------- FORJAR ------------------------------- #
-_KIND_TO_BASE_TYPE = {"arma": "Arma", "armadura": "Armadura", "escudo": "Escudo"}
+_KIND_TO_BASE_TYPE = {
+    "arma": "Arma", "armadura": "Armadura", "escudo": "Escudo",
+    # vestiveis do Coureiro (kinds novos)
+    "mascara": "Mascara", "chapeu": "Chapeu", "luvas": "Luvas",
+    "botas": "Botas", "cinto": "Cinto", "bracadeira": "Bracadeira",
+    # tecidos do Alfaiate (kinds novos)
+    "capa": "Capa", "asas": "Asas", "manto": "Manto", "roupa": "Roupa",
+    "tabardo": "Tabardo", "carta": "Carta", "simbolo": "Simbolo",
+}
+
+# Fontes que um artesao NAO pode usar (denylist por profissao). O Alfaiate costura tecido/
+# couro/organico — nao trabalha metal/minerio do Minerador.
+FORBIDDEN_SOURCES = {"alfaiate": {"minerador"}}
 
 
-def _find_forge_recipe(base_type, tier, family="Neutra"):
+def _find_forge_recipe(base_type, tier, family="Neutra", profession_id=None):
     """Receita representativa (qty split + custos) p/ um tipo de base e tier.
 
     O split e os custos sao iguais entre familias, entao a familia 'Neutra' serve
     como referencia economica; o elemento do item vem do material usado, nao daqui.
+    Quando `profession_id` e dado, restringe as receitas DAQUELA profissao — cada
+    artesao so forja as suas bases (Ferreiro hoje; Joalheiro/Alfaiate/... depois).
     """
-    rec = Recipe.query.filter_by(base_type=base_type, tier=tier, family=family).first()
-    return rec or Recipe.query.filter_by(base_type=base_type, tier=tier).first()
+    q = Recipe.query.filter_by(base_type=base_type, tier=tier)
+    if profession_id is not None:
+        q = q.filter_by(profession_id=profession_id)
+    return q.filter_by(family=family).first() or q.first()
 
 
-def _pick_chosen(character_id, role, material_id, tier, needed):
+def _pick_chosen(character_id, role, material_id, tier, needed,
+                 expected_source=None, forbidden_sources=None):
     """Valida o material ESCOLHIDO pelo jogador p/ um papel e exige `needed` dele.
 
     Diferente da coleta automatica antiga (maior pilha): aqui o jogador decide
     *qual* ferro/madeira/erva usar, entao conferimos papel + tier + saldo da
-    contagem cheia (8/6/6). Devolve o Material; levanta JobError (PT) com a causa
-    exata se algo nao bater.
+    contagem cheia (8/6/6). Duas barreiras de fonte:
+      - `expected_source` (allowlist): a fonte que a receita exige p/ o papel — ex.: o
+        Ferreiro NAO forja com ossos/couro do Cacador (metal != espolio de caca).
+      - `forbidden_sources` (denylist): fontes que a profissao nunca usa — ex.: o Alfaiate
+        nao usa metal/minerio do Minerador.
+    Devolve o Material; levanta JobError com a causa.
     """
     if not material_id:
         raise JobError(f"Escolha um material do tipo '{role}' (tier {tier}).")
     mat = db.session.get(Material, material_id)
     if mat is None or mat.role != role:
         raise JobError(f"Material invalido para o papel '{role}'.")
+    if expected_source and mat.source_profession != expected_source:
+        raise JobError(
+            f"'{mat.name}' vem de {mat.source_profession or '?'}, mas esta receita exige "
+            f"material de {expected_source} no papel '{role}' (ex.: o Ferreiro usa metal, "
+            f"nao espolios do Cacador).")
+    if forbidden_sources and mat.source_profession in forbidden_sources:
+        raise JobError(
+            f"'{mat.name}' vem do {(mat.source_profession or '?').title()}, fonte que esta "
+            f"profissao nao utiliza (ex.: o Alfaiate nao trabalha metal do Minerador).")
     if mat.tier != tier:
         raise JobError(f"'{mat.name}' e tier {mat.tier}, mas a forja e tier {tier}.")
     have = inventory.get_quantity(character_id, mat.id)
@@ -110,19 +176,21 @@ def start_forge(character, base_template, tier, profession,
     """
     _ensure_idle(character.id)
     base_type = _KIND_TO_BASE_TYPE.get(base_template.kind)
-    recipe = _find_forge_recipe(base_type, tier)
+    recipe = _find_forge_recipe(base_type, tier, profession_id=profession.id)
     if recipe is None:
-        raise JobError(f"Nao ha receita de {base_type} tier {tier}.")
+        raise JobError(f"{profession.name} nao tem receita de {base_type} tier {tier}.")
 
-    # valida e reserva os materiais escolhidos por papel (a contagem vem da receita)
+    # valida e reserva os materiais escolhidos por papel (contagem + FONTE vem da receita)
+    forbidden = FORBIDDEN_SOURCES.get(profession.key)   # denylist da profissao (ex.: alfaiate)
     chosen = {}
-    for role, material_id, qty in (
-        ("neutro", neutral_id, recipe.neutral_qty),
-        ("especifico", specific_id, recipe.specific_qty),
-        ("reagente", reagent_id, recipe.reagent_qty),
+    for role, material_id, qty, expected in (
+        ("neutro", neutral_id, recipe.neutral_qty, recipe.neutral_material),
+        ("especifico", specific_id, recipe.specific_qty, recipe.specific_material),
+        ("reagente", reagent_id, recipe.reagent_qty, recipe.reagent_material),
     ):
         if qty and qty > 0:
-            chosen[role] = (_pick_chosen(character.id, role, material_id, tier, qty), qty)
+            src = expected.source_profession if expected else None
+            chosen[role] = (_pick_chosen(character.id, role, material_id, tier, qty, src, forbidden), qty)
 
     cost = recipe.insumos_cost or 0
     if character.gold < cost:

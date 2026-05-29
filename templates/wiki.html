@@ -32,6 +32,13 @@
           {% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
         </select>
       </div>
+      <div>
+        <label for="f-source">Profissao</label>
+        <select id="f-source" style="width:auto;" onchange="wikiFilter()">
+          <option value="">Todas</option>
+          {% for s in sources %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+        </select>
+      </div>
       <button class="btn btn-sm" type="button" onclick="wikiClear()">Limpar filtros</button>
       <div class="muted" id="mat-count" style="margin-left:auto;"></div>
     </div>
@@ -40,12 +47,12 @@
       <thead>
         <tr>
           <th>Material</th><th>Elemento</th><th>Tier</th><th>Raridade</th>
-          <th>Fonte</th><th>Efeito</th><th>Descricao</th>
+          <th>Profissao</th><th>Papel</th><th>Efeito</th><th>Descricao</th>
         </tr>
       </thead>
       <tbody>
         {% for m in materials %}
-        <tr data-tier="{{ m.tier }}" data-elem="{{ m.element }}">
+        <tr data-tier="{{ m.tier }}" data-elem="{{ m.element }}" data-source="{{ m.source }}">
           <td><strong>{{ m.name }}</strong></td>
           <td>
             {% if m.element != 'Normal' %}<span class="elem-tag">{{ m.element }}</span>
@@ -54,6 +61,7 @@
           <td>{{ m.tier }}</td>
           <td>{{ m.rarity }}</td>
           <td class="muted">{{ m.source }}</td>
+          <td class="muted">{{ m.role }}</td>
           <td class="muted">{{ m.effect or '&mdash;'|safe }}</td>
           <td class="muted">{{ m.description or '&mdash;'|safe }}</td>
         </tr>
@@ -130,10 +138,12 @@ function wikiTab(which) {
 function wikiFilter() {
   var tier = document.getElementById('f-tier').value;
   var elem = document.getElementById('f-elem').value;
+  var source = document.getElementById('f-source').value;
   var rows = document.querySelectorAll('#mat-table tbody tr');
   var shown = 0;
   rows.forEach(function (r) {
-    var ok = (!tier || r.dataset.tier === tier) && (!elem || r.dataset.elem === elem);
+    var ok = (!tier || r.dataset.tier === tier) && (!elem || r.dataset.elem === elem)
+          && (!source || r.dataset.source === source);
     r.style.display = ok ? '' : 'none';
     if (ok) shown++;
   });
@@ -143,6 +153,7 @@ function wikiFilter() {
 function wikiClear() {
   document.getElementById('f-tier').value = '';
   document.getElementById('f-elem').value = '';
+  document.getElementById('f-source').value = '';
   wikiFilter();
 }
 document.addEventListener('DOMContentLoaded', wikiFilter);

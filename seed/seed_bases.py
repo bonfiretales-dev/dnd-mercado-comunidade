@@ -41,6 +41,34 @@ ARMORS = [
 ]
 SHIELD = ("Escudo", "m", "escudo", "+2", 0, False, "10 PO")
 
+# craft_key = lista (CSV) de artesaos que forjam a base. COMPARTILHADO: arcos, chicote, mangual,
+# armaduras leve/media e escudo ficam no Ferreiro (metal) E no Coureiro (couro/madeira) — o
+# source-block separa os materiais. Vestiveis novos = so Coureiro; pesada/metal = so Ferreiro.
+COUREIRO_WEAPONS = {"Arco Curto", "Arco Longo", "Arco Gigante", "Chicote", "Mangual (Flail)"}
+
+# Vestiveis de couro do Coureiro (kinds NOVOS). (kind, nome, genero, slot de corpo)
+LEATHER_WEARABLES = [
+    ("mascara",    "Mascara",     "f", "Rosto"),
+    ("chapeu",     "Chapeu",      "m", "Cabeca"),
+    ("luvas",      "Luvas",       "f", "Maos"),
+    ("botas",      "Botas",       "f", "Pes"),
+    ("cinto",      "Cinto",       "m", "Cintura"),
+    ("bracadeira", "Bracadeiras", "f", "Bracos"),
+]
+# Esses 3 sao COMPARTILHADOS com o Alfaiate (couro do Coureiro OU tecido do Alfaiate).
+ALFAIATE_SHARED = {"mascara", "chapeu", "luvas"}
+
+# Bases de TECIDO do Alfaiate (kinds NOVOS). (kind, nome, genero, slot)
+CLOTH_BASES = [
+    ("capa",    "Capa",            "f", "Costas"),
+    ("asas",    "Asas",            "f", "Costas"),
+    ("manto",   "Manto",           "m", "Costas"),
+    ("roupa",   "Roupa",           "f", "Peitoral"),
+    ("tabardo", "Tabardo",         "m", "Peitoral"),
+    ("carta",   "Carta",           "f", "Foco"),
+    ("simbolo", "Simbolo Sagrado", "m", "Foco"),
+]
+
 
 def _add_weapon_bases(existing):
     n = 0
@@ -48,7 +76,8 @@ def _add_weapon_bases(existing):
         if w["name"] in existing:
             continue
         db.session.add(BaseTemplate(
-            kind="arma",
+            kind="arma", slot="Empunhadura",
+            craft_key="ferreiro,coureiro" if w["name"] in COUREIRO_WEAPONS else "ferreiro",
             name=w["name"], name_clean=w["name_clean"], gender=w["gender"],
             category=w["category"], damage=w["damage"], damage_type=w["damage_type"],
             properties=w["properties"], masteries=w["masteries"],
@@ -66,11 +95,52 @@ def _add_armor_bases(existing):
         if name in existing:
             continue
         kind = "escudo" if category == "escudo" else "armadura"
+        slot = "Empunhadura" if kind == "escudo" else "Peitoral"
+        # Compartilhado: armaduras leve/media + escudo ficam no Ferreiro (metal) E no Coureiro
+        # (couro/madeira) — duplicados, o source-block separa os materiais. Pesada so do Ferreiro.
+        craft_key = "ferreiro" if category == "pesada" else "ferreiro,coureiro"
         db.session.add(BaseTemplate(
-            kind=kind, name=name, name_clean=name, gender=gender,
+            kind=kind, slot=slot, craft_key=craft_key, name=name, name_clean=name, gender=gender,
             category=category, armor_class=ac, str_req=str_req,
             stealth_disadv=stealth, properties="", masteries="",
             price=price, source=SOURCE,
+        ))
+        existing.add(name)
+        n += 1
+    return n
+
+
+def _add_leather_wearables(existing):
+    """Vestiveis de couro do Coureiro — kinds NOVOS (mascara/chapeu/luvas/botas/cinto/bracadeira).
+
+    Slot de corpo e so classificacao/filtro (sem mecanica de equipar). craft_key=coureiro.
+    """
+    n = 0
+    for kind, name, gender, slot in LEATHER_WEARABLES:
+        if name in existing:
+            continue
+        # compartilhados (chapeu/luvas/mascara) tambem sao do Alfaiate (couro OU tecido)
+        ck = "coureiro,alfaiate" if kind in ALFAIATE_SHARED else "coureiro"
+        db.session.add(BaseTemplate(
+            kind=kind, slot=slot, craft_key=ck,
+            name=name, name_clean=name, gender=gender, category="vestivel",
+            armor_class="", properties="", masteries="", price="", source="Coureiro",
+        ))
+        existing.add(name)
+        n += 1
+    return n
+
+
+def _add_cloth_bases(existing):
+    """Bases de tecido do Alfaiate — kinds NOVOS (capa/asas/manto/roupa/tabardo/carta/simbolo)."""
+    n = 0
+    for kind, name, gender, slot in CLOTH_BASES:
+        if name in existing:
+            continue
+        db.session.add(BaseTemplate(
+            kind=kind, slot=slot, craft_key="alfaiate",
+            name=name, name_clean=name, gender=gender, category="vestivel",
+            armor_class="", properties="", masteries="", price="", source="Alfaiate",
         ))
         existing.add(name)
         n += 1
@@ -83,14 +153,18 @@ def run(verbose=True):
         existing = {b.name for b in BaseTemplate.query.all()}
         n_weapons = _add_weapon_bases(existing)
         n_armors = _add_armor_bases(existing)
+        n_wear = _add_leather_wearables(existing)
+        n_cloth = _add_cloth_bases(existing)
         db.session.commit()
         if verbose:
             total = BaseTemplate.query.count()
             print("Bases forjaveis (BaseTemplate):")
             print(f"  armas criadas    : {n_weapons}")
             print(f"  armaduras/escudo : {n_armors}")
+            print(f"  vestiveis couro  : {n_wear}")
+            print(f"  bases de tecido  : {n_cloth}")
             print(f"  total no catalogo: {total}")
-    return n_weapons + n_armors
+    return n_weapons + n_armors + n_wear + n_cloth
 
 
 if __name__ == "__main__":

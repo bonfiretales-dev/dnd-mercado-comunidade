@@ -135,6 +135,12 @@ def seed_professions():
          "Rastreia bestas e extrai glandulas, couros e reagentes animais."),
         ("ferreiro", "Ferreiro", "artesao", "Forca",
          "Forja bases de armas, armaduras e escudos a partir de 20 materiais do mesmo tier."),
+        ("coureiro", "Coureiro", "artesao", "Destreza",
+         "Trabalha couro, peles e madeira (Cacador/Lenhador/Herbalista): arcos, chicotes, manguais, "
+         "armaduras leves/medias, escudos e vestiveis (mascaras, chapeus, luvas, botas, cintos, bracadeiras)."),
+        ("alfaiate", "Alfaiate", "artesao", "Carisma",
+         "Costura capas, asas, mantos, roupas, tabardos, chapeus, luvas, mascaras, cartas e simbolos "
+         "sagrados. Usa materiais de QUALQUER trabalho (sem cadeia fixa)."),
         ("alquimista", "Alquimista", "artesao", "Inteligencia",
          "Refina insumos: ligas, oleos, resinas e reagentes de forja."),
         ("encantador", "Encantador", "encantamento", "Inteligencia",
@@ -207,10 +213,20 @@ def seed_materials_from_sheet(elements):
     return by_name
 
 
-def _get_or_create_material(by_name, elements, name, role, tier, family, source="alquimista"):
-    """Garante que um material citado numa receita exista; cria se faltar."""
+def _get_or_create_material(by_name, elements, name, role, tier, family, source=None):
+    """Garante que um material citado numa receita exista; cria se faltar.
+
+    Coletor por PAPEL (NUNCA 'alquimista', que e artesao — era o bug do reagente orfao):
+      - reagente -> HERBALISTA (exclusivo; reagentes botanicos);
+      - demais avulsos de receita -> MINERADOR (sao materiais 'de familia' = minerios/
+        cristais, ex.: Prata Lunar, Ouro Solar, Ferro Umbral).
+    Ervas/madeiras NOMEADAS ja existem em `by_name` (vindas da planilha) e sao reaproveitadas
+    com a fonte correta — este default so afeta os materiais que faltavam.
+    """
     if name in by_name:
         return by_name[name]
+    if source is None:
+        source = "herbalista" if role == "reagente" else "minerador"
     affinity = FAMILY_AFFINITY.get(family, "Base")
     elem_name = affinity_to_element(affinity, name)
     rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro",
@@ -288,6 +304,95 @@ def seed_ferreiro_recipes(professions, elements, by_name):
     return n
 
 
+# Coureiro: kind -> (base_type, (neutro,especifico,reagente) qty, fonte do especifico).
+# neutro = SEMPRE cacador (osso/couro, nao-metal); reagente = SEMPRE herbalista.
+# especifico = cacador (parte elemental) p/ couro/vestiveis; lenhador (madeira) p/ arma/escudo.
+COUREIRO_KINDS = {
+    "arma":       ("Arma",       (8, 6, 6),  "lenhador"),
+    "armadura":   ("Armadura",   (10, 5, 5), "cacador"),
+    "escudo":     ("Escudo",     (9, 6, 5),  "lenhador"),
+    "mascara":    ("Mascara",    (4, 2, 2),  "cacador"),
+    "chapeu":     ("Chapeu",     (4, 2, 2),  "cacador"),
+    "luvas":      ("Luvas",      (4, 2, 2),  "cacador"),
+    "botas":      ("Botas",      (4, 2, 2),  "cacador"),
+    "cinto":      ("Cinto",      (4, 2, 2),  "cacador"),
+    "bracadeira": ("Bracadeira", (4, 2, 2),  "cacador"),
+}
+# custo de insumos (gold) + valor de venda por tier — copiados do Ferreiro; T6 extrapolado.
+COUREIRO_COST = {1: (80, 670), 2: (260, 1340), 3: (670, 2680),
+                 4: (2170, 6030), 5: (2960, 8040), 6: (4000, 10000)}
+
+
+def seed_coureiro_recipes(professions):
+    """Receitas do Coureiro (copia do Ferreiro p/ couro/madeira; so Cacador/Lenhador/Herbalista).
+
+    Por (kind, tier): neutro = material do Cacador (osso/couro); especifico = parte do Cacador
+    (elemento) ou madeira do Lenhador; reagente = reagente do Herbalista. O source-block do forge
+    garante que o jogador so use materiais dessas cadeias (nunca metal do Minerador).
+    """
+    cou = professions["coureiro"].id
+
+    def pick(sources, role, tier):
+        """Primeiro material de `role`+`tier` na ordem de fontes dada (fallback)."""
+        for s in sources:
+            m = (Material.query.filter_by(source_profession=s, role=role, tier=tier)
+                 .order_by(Material.name).first())
+            if m:
+                return m
+        return None
+
+    n = 0
+    for kind, (base_type, (nq, sq, rq), spec_src) in COUREIRO_KINDS.items():
+        for tier in range(1, 7):
+            neu = pick(("cacador",), "neutro", tier)
+            # especifico: fonte preferida; se faltar no tier, cai p/ outra fonte PERMITIDA ao
+            # Coureiro (Cacador/Lenhador/Herbalista) — assim arco/escudo cobrem todos os tiers.
+            spe = pick((spec_src, "cacador", "lenhador", "herbalista"), "especifico", tier)
+            rea = pick(("herbalista",), "reagente", tier)
+            if not (neu and spe and rea):
+                continue
+            icost, sale = COUREIRO_COST[tier]
+            db.session.add(Recipe(
+                profession_id=cou, base_type=base_type, base_category=kind,
+                family="Neutra", tier=tier, result_name=f"{base_type} de Couro (T{tier})",
+                element_id=spe.element_id,
+                neutral_material_id=neu.id, specific_material_id=spe.id, reagent_material_id=rea.id,
+                neutral_qty=nq, specific_qty=sq, reagent_qty=rq,
+                materials_cost=0, insumos_cost=icost, sale_value=sale,
+            ))
+            n += 1
+    db.session.flush()
+    return n
+
+
+# Alfaiate: kinds que ele costura -> base_type. Split 5/5/10 e material de QUALQUER fonte
+# (FKs de material nulos na receita => o source-block do forge nao restringe a fonte).
+ALFAIATE_KINDS = {
+    "capa": "Capa", "asas": "Asas", "manto": "Manto", "roupa": "Roupa", "tabardo": "Tabardo",
+    "carta": "Carta", "simbolo": "Simbolo", "chapeu": "Chapeu", "luvas": "Luvas", "mascara": "Mascara",
+}
+
+
+def seed_alfaiate_recipes(professions):
+    """Receitas do Alfaiate: split 5/5/10; material de qualquer fonte (FKs nulos => sem source-block)."""
+    alf = professions["alfaiate"].id
+    n = 0
+    for kind, base_type in ALFAIATE_KINDS.items():
+        for tier in range(1, 7):
+            icost, sale = COUREIRO_COST[tier]
+            db.session.add(Recipe(
+                profession_id=alf, base_type=base_type, base_category=kind,
+                family="Neutra", tier=tier, result_name=f"{base_type} (T{tier})",
+                element_id=None,
+                neutral_material_id=None, specific_material_id=None, reagent_material_id=None,
+                neutral_qty=5, specific_qty=5, reagent_qty=10,
+                materials_cost=0, insumos_cost=icost, sale_value=sale,
+            ))
+            n += 1
+    db.session.flush()
+    return n
+
+
 def gapfill_elements(elements):
     """Garante >=1 material por elemento (ex.: Veneno nao existe na planilha)."""
     created = []
@@ -350,6 +455,35 @@ def gapfill_element_tiers(elements):
     return created
 
 
+def seed_creature_materials(elements, by_name):
+    """Espolios de Caca do Cacador (criaturas curadas em seed/creature_materials.py).
+
+    Da ao Cacador um catalogo real: neutro = ossos/couro (a pele/couro abastece o Coureiro),
+    especifico = partes elementais (a 'necessidade elemental' que o nao-metal precisa).
+    Idempotente: pula nomes ja existentes.
+    """
+    from seed.creature_materials import CREATURE_MATERIALS, TIER_RARITY
+    created = 0
+    for spec in CREATURE_MATERIALS:
+        if spec["name"] in by_name or Material.query.filter_by(name=spec["name"]).first():
+            continue
+        elem = elements.get(spec["element"], elements["Normal"])
+        rarity = TIER_RARITY[spec["tier"]]
+        sell, buy = _material_price(rarity)
+        m = Material(
+            name=spec["name"], rarity=rarity, tier=spec["tier"], role=spec["role"],
+            element_id=elem.id, affinity_raw=spec.get("affinity", "Besta"),
+            source_profession="cacador", description=spec["lore"],
+            weapon_effect=spec["effect"], armor_effect=spec["effect"],
+            locations=spec.get("locais", ""), sell_price=sell, buy_price=buy,
+        )
+        db.session.add(m)
+        by_name[spec["name"]] = m
+        created += 1
+    db.session.flush()
+    return created
+
+
 def seed_enchantments(elements):
     n = 0
     for name, elem in elements.items():
@@ -373,8 +507,11 @@ def run(verbose=True):
         elements = seed_elements()
         by_name = seed_materials_from_sheet(elements)
         n_recipes = seed_ferreiro_recipes(professions, elements, by_name)
+        n_creatures = seed_creature_materials(elements, by_name)
         created = gapfill_elements(elements)
         created_tiers = gapfill_element_tiers(elements)
+        n_coureiro = seed_coureiro_recipes(professions)
+        n_alfaiate = seed_alfaiate_recipes(professions)
         n_ench = seed_enchantments(elements)
         db.session.commit()
         if verbose:
@@ -383,8 +520,15 @@ def run(verbose=True):
             print(f"  elementos  : {Element.query.count()}")
             print(f"  materiais  : {Material.query.count()}  (gap-fill elemento: {created or '-'})")
             print(f"  gap-fill elemento x tier: +{len(created_tiers)} material(is)")
-            print(f"  receitas   : {n_recipes}")
+            print(f"  receitas ferreiro: {n_recipes}")
+            print(f"  receitas coureiro: {n_coureiro}")
+            print(f"  receitas alfaiate: {n_alfaiate}")
+            print(f"  espolios de caca (cacador): +{n_creatures}")
             print(f"  encantos   : {n_ench}")
+            # sanity: distribuicao de materiais por profissao de coleta
+            for pk in ("minerador", "lenhador", "herbalista", "cacador"):
+                c = Material.query.filter_by(source_profession=pk).count()
+                print(f"    {pk:11}: {c} materiais")
             # sanity: cada elemento tem material?
             faltam = [e.name for e in Element.query.all()
                       if not Material.query.filter_by(element_id=e.id).first()]

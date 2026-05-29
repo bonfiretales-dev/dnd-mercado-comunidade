@@ -21,7 +21,7 @@
     {% if base.masteries %}<p class="muted">Maestrias: {{ base.masteries }}</p>{% endif %}
   </div>
 
-  {% set role_labels = {"neutro": "Metal (neutro)", "especifico": "Material (especifico)", "reagente": "Reagente"} %}
+  {% set role_labels = {"neutro": "Neutro", "especifico": "Especifico", "reagente": "Reagente"} %}
   {% set role_field = {"neutro": "neutral_id", "especifico": "specific_id", "reagente": "reagent_id"} %}
   {% set ns = namespace(blocked=false) %}
 

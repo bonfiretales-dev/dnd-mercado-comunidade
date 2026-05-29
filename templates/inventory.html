@@ -46,7 +46,7 @@
       <tbody>
         {% for it in inv.manufaturados %}
         <tr>
-          <td>{{ it.name_generated }}
+          <td>{{ it.name_generated }}{% if it.base_template and it.base_template.slot %} <span class="chip">{{ it.base_template.slot }}</span>{% endif %}
             {% set made = it.made_of() %}
             {% if made %}
             <div class="muted" style="font-size:0.85em;margin-top:4px;">Feito de:
@@ -88,7 +88,7 @@
       <tbody>
         {% for it in inv.encantados %}
         <tr>
-          <td>{{ it.name_generated }}
+          <td>{{ it.name_generated }}{% if it.base_template and it.base_template.slot %} <span class="chip">{{ it.base_template.slot }}</span>{% endif %}
             {% set made = it.made_of() %}
             {% if made %}
             <div class="muted" style="font-size:0.85em;margin-top:4px;">Feito de:

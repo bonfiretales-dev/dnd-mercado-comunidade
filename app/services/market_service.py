@@ -200,12 +200,14 @@ def _decorate(lst):
         "tier": tier or "",
         "element": element,
         "type_label": "material",
+        "slot": "",                 # slot de corpo (so itens); material fica vazio
         "made_of": [],
         "enchant": None,
     }
     if lst.listing_type == "item":
         item = db.session.get(Item, lst.ref_id)
         if item is not None:
+            d["slot"] = (item.base_template.slot or "") if item.base_template else ""
             if item.status == "encantado":
                 d["type_label"] = "Encantado"
                 d["enchant"] = item.enchant_summary()
