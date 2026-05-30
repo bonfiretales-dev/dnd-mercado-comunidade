@@ -27,7 +27,19 @@ TEST_USERS = [
 # = a "regra dos 20" de uma arma tier 1).
 FROST = {
     "login": "frost", "password": "senha123", "char_name": "Frost",
-    "level": 20, "professions": ["minerador", "ferreiro", "coureiro", "alfaiate", "joalheiro", "escultor", "inventor", "encantador"],
+    "level": 20, "professions": ["minerador", "ferreiro", "coureiro", "alfaiate", "joalheiro", "escultor", "inventor", "alquimista", "escriba", "encantador"],
+    # Multiclasse de teste p/ o Escriba: Feiticeiro 13 (7o circ.) + Paladino 5 (2o) +
+    # Ladino 2 ARCANO (meio-conjurador, 1o) = 20 niveis. Exibe cada classe separada.
+    "classes": [
+        {"class": "feiticeiro", "levels": 13},
+        {"class": "paladino", "levels": 5},
+        {"class": "ladino", "levels": 2, "arcane": True},
+    ],
+    "mark": "scribing",   # Marca de Escrita (Casa Sivis) - tematica p/ o Escriba
+    # Atributos (1-10) + proficiencia (1-6) de teste (nv20 => prof 6). So as variaveis (debug).
+    "attributes": {"forca": 5, "destreza": 6, "constituicao": 6,
+                   "inteligencia": 8, "sabedoria": 7, "carisma": 5},
+    "proficiencia": 6,
     # (role, tier, quantidade, material preferido)  -> 8/6/6 = 20 itens
     "loadout": [
         ("neutro",     1, 8, "Ferro"),
@@ -89,6 +101,11 @@ def _ensure_frost():
 
     char = Character(user_id=user.id, name=FROST["char_name"],
                      gold=Config.STARTING_GOLD, level=FROST["level"])
+    char.classes = FROST.get("classes", [])   # grava o multiclasse de teste (classes_json)
+    char.mark = FROST.get("mark")              # Marca Draconica de teste
+    for _k, _v in FROST.get("attributes", {}).items():   # atributos de teste
+        setattr(char, _k, _v)
+    char.proficiencia = FROST.get("proficiencia", 1)
     db.session.add(char)
     db.session.flush()
     user.active_character_id = char.id

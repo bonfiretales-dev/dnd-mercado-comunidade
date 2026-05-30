@@ -9,9 +9,9 @@ from sqlalchemy import func
 from app.extensions import db
 from app.models import (
     Character, Profession, Material, CharacterProfession, CharacterInventory,
-    BaseTemplate, Recipe, Item, MarketListing,
+    BaseTemplate, Recipe, Item, MarketListing, Element,
 )
-from app.services import timers, enchant_rules, enchant_data
+from app.services import timers, enchant_rules, enchant_data, scribe, crafting
 
 # regra dos 20 por tipo de base (neutro/especifico/reagente) — so p/ o indicador
 FORGE_SPLIT = {"arma": (8, 6, 6), "armadura": (10, 5, 5), "escudo": (9, 6, 5),
@@ -59,6 +59,10 @@ def profession(key):
 
     learned = _has_profession(char, prof)
     job = timers.active_job(char.id)
+    # Gate de tier por atributo+proficiencia (artesao): tiers liberados + desconto por tier.
+    craft_score = crafting.craft_score(char, prof)
+    unlocked_tiers = crafting.unlocked_tiers(craft_score)
+    tier_discounts = {t: crafting.discount_pct(craft_score, t) for t in FORGE_TIERS}
 
     # materiais coletaveis desta profissao (apenas profissoes de coleta)
     materials = []
@@ -110,6 +114,7 @@ def profession(key):
         materials=materials, inventory=inventory, active_job=job,
         bases=bases, forge_stock=forge_stock, cru_items=cru_items,
         forge_split=FORGE_SPLIT, forge_tiers=FORGE_TIERS,
+        craft_score=craft_score, unlocked_tiers=unlocked_tiers, tier_discounts=tier_discounts,
     )
 
 
@@ -204,6 +209,14 @@ def forjar_select(key):
         flash(f"{prof.name} nao tem receita para {base.kind} tier {tier}.", "warning")
         return redirect(url_for("work.profession", key=key))
 
+    # gate por atributo+proficiencia (caso o jogador tente um tier travado por URL direta)
+    score = crafting.craft_score(char, prof)
+    eff = crafting.effective_tier(base.kind, tier)
+    if not crafting.tier_unlocked(score, eff):
+        flash(f"Tier {eff} travado: requer {prof.attribute} + proficiencia >= "
+              f"{crafting.TIER_THRESHOLD[eff]} (voce tem {score}).", "warning")
+        return redirect(url_for("work.profession", key=key))
+
     needs = {"neutro": recipe.neutral_qty or 0,
              "especifico": recipe.specific_qty or 0,
              "reagente": recipe.reagent_qty or 0}
@@ -220,7 +233,8 @@ def forjar_select(key):
     return render_template(
         "work/forge_select.html", char=char, prof=prof, base=base, tier=tier,
         needs=needs, options=options, src_by_role=src_by_role,
-        insumos_cost=recipe.insumos_cost or 0,
+        insumos_cost=crafting.discounted(recipe.insumos_cost or 0, score, eff),
+        base_insumo=recipe.insumos_cost or 0, discount=crafting.discount_pct(score, eff),
         active_job=timers.active_job(char.id), learned=_has_profession(char, prof),
     )
 
@@ -263,6 +277,98 @@ def forjar(key):
 
     flash(job.label + " — forja iniciada.", "success")
     return redirect(url_for("work.profession", key=key))
+
+
+# ---------------------------------------------------------------- Escriba: pergaminhos
+def _escriba_owned(character_id):
+    """Materiais do jogador (qtd>0) por (elemento, tier), p/ os componentes do pergaminho.
+    {elemento: {tier: [{id,name,qty}]}}."""
+    rows = (db.session.query(Material, CharacterInventory.quantity)
+            .join(CharacterInventory, CharacterInventory.material_id == Material.id)
+            .filter(CharacterInventory.character_id == character_id,
+                    CharacterInventory.quantity > 0, Material.element_id.isnot(None)).all())
+    owned = {}
+    for m, qty in rows:
+        el = m.element.name if m.element else "Normal"
+        owned.setdefault(el, {}).setdefault(m.tier, []).append(
+            {"id": m.id, "name": m.name, "qty": qty})
+    return owned
+
+
+@bp.route("/profissao/escriba/pergaminho", methods=["GET"])
+@login_required
+def escriba_forge():
+    """Forja do Escriba: escolher circulo (<=teto) + escola + magia (da transcricao) + componentes."""
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    prof = Profession.query.filter_by(key="escriba").first()
+    if prof is None or not _has_profession(char, prof):
+        flash("Voce precisa aprender Escriba nas Configuracoes.", "warning")
+        return redirect(url_for("work.profession", key="escriba"))
+    base = BaseTemplate.query.filter_by(kind="pergaminho").first()
+    ceiling = scribe.max_scroll_circle(char)
+    if ceiling < 1:
+        flash("Sem spell slot: defina classes conjuradoras (ou uma Marca com Potente) no Config.",
+              "warning")
+        return redirect(url_for("work.profession", key="escriba"))
+    # gate + desconto por atributo+proficiencia (Escriba usa o tier do COMPONENTE por circulo).
+    score = crafting.craft_score(char, prof)
+    econ = {r.tier: {"produz": r.output_quantity,
+                     "custo": crafting.discounted(r.insumos_cost, score,
+                                                  crafting.effective_tier("pergaminho", r.tier)),
+                     "venda": r.sale_value}
+            for r in Recipe.query.filter_by(profession_id=prof.id).all()}
+    # so os circulos cujo tier de componente esta liberado pelo score (e <= teto de spell slot)
+    circulos = [c for c in range(1, ceiling + 1)
+                if crafting.tier_unlocked(score, crafting.effective_tier("pergaminho", c))]
+    schools = [{"key": s, "pt": scribe.SCHOOL_PT[s], "element": el}
+               for s, el in scribe.SCHOOL_ELEMENT.items()]
+    return render_template(
+        "work/escriba_forge.html", char=char, prof=prof, base=base, ceiling=ceiling,
+        circulos=circulos, schools=schools, econ=econ,
+        owned=_escriba_owned(char.id), circle_mat_tier=scribe.CIRCLE_MAT_TIER,
+        comp_qty=2, active_job=timers.active_job(char.id),
+    )
+
+
+@bp.route("/profissao/escriba/pergaminho", methods=["POST"])
+@login_required
+def escriba_forjar():
+    char = _active_character()
+    prof = Profession.query.filter_by(key="escriba").first()
+    if char is None or prof is None or not _has_profession(char, prof):
+        flash("Selecione um personagem com a profissao Escriba.", "warning")
+        return redirect(url_for("work.profession", key="escriba"))
+    base = BaseTemplate.query.filter_by(kind="pergaminho").first()
+    circulo = request.form.get("circulo", type=int)
+    school = request.form.get("school")
+    spell = request.form.get("spell")
+    energia_id = request.form.get("energia_id", type=int)
+    elemento_id = request.form.get("elemento_id", type=int)
+    try:
+        job = timers.start_forge(char, base, circulo, prof,
+                                 neutral_id=energia_id, specific_id=elemento_id,
+                                 scroll_school=school, scroll_spell=spell)
+    except timers.JobError as e:
+        flash(str(e), "warning")
+        return redirect(url_for("work.escriba_forge"))
+    flash(job.label + " — pergaminho em producao.", "success")
+    return redirect(url_for("work.profession", key="escriba"))
+
+
+@bp.route("/api/escriba/spells", methods=["GET"])
+@login_required
+def api_escriba_spells():
+    """Magias elegiveis (transcricao do personagem ∩ escola ∩ <=circulo) p/ o dropdown."""
+    char = _active_character()
+    school = request.args.get("school") or ""
+    circulo = request.args.get("circulo", type=int) or 0
+    if char is None or school not in scribe.SCHOOL_ELEMENT:
+        return jsonify([])
+    return jsonify([{"name": n, "level": lvl}
+                    for lvl, n in scribe.scribable_spells(char, school, circulo)])
 
 
 @bp.route("/profissao/<key>/encantar", methods=["GET"])
@@ -309,6 +415,13 @@ def encantar_select(key):
     insumos, sale_value = enchant_rules.enchant_cost(tier)
     if is_ammo:   # venda PADRAO (igual arma); a diferenca do valor do lote sai do insumo
         insumos = max(0, sale_value - enchant_rules.ENCHANT_PROFIT[max(1, min(6, tier))] - (item.gold_value or 0))
+    # gate + desconto por atributo+proficiencia do encantador (mesma regra da forja)
+    enscore = crafting.craft_score(char, prof)
+    etier = max(1, min(tier, 6))
+    enchant_locked = not crafting.tier_unlocked(enscore, etier)
+    base_insumos = insumos
+    insumos = crafting.discounted(insumos, enscore, etier)
+    enchant_discount = crafting.discount_pct(enscore, etier)
     no_slot, with_slot = enchant_rules.POINTS_CEILING.get(tier, (2, 4))
     allow = enchant_rules.allowed(kind, tier)
     # efeitos defensivos liberados p/ o slot 1 (so armadura/escudo): [(key, dict), ...]
@@ -326,6 +439,7 @@ def encantar_select(key):
         rarity_name=enchant_rules.RARITY_NAME.get(tier, ""),
         ceiling_no=no_slot, ceiling_slot=with_slot,
         insumos=insumos, sale_value=sale_value,
+        base_insumos=base_insumos, enchant_discount=enchant_discount, enchant_locked=enchant_locked,
         circle_label=enchant_data.CIRCLE_LABEL,
         pt_bonus=(enchant_rules.PT_BONUS_VEST if kind in enchant_rules.WEARABLE_KINDS
                   else enchant_rules.PT_BONUS_ARMA),

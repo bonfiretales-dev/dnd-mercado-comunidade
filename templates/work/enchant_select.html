@@ -19,9 +19,13 @@
 
   <div class="card" style="margin:14px 0;">
     <p>
-      Custo: <span class="gold">{{ insumos }}</span> gold (consome {{ 'o lote' if is_ammo else 'o item cru' }}) &middot;
+      Custo: <span class="gold">{{ insumos }}</span> gold
+      {% if enchant_discount %}<span class="muted">(de {{ base_insumos }}, &minus;{{ enchant_discount }}% por Int+prof)</span>{% endif %}
+      (consome {{ 'o lote' if is_ammo else 'o item cru' }}) &middot;
       Valor do encantado: <span class="gold">{{ sale_value }}</span>
     </p>
+    {% if enchant_locked %}<p class="muted" style="color:var(--red)">Tier {{ tier }} travado: requer
+      Inteligencia + proficiencia &ge; {{ {2:6,3:8,4:9,5:11,6:12}.get(tier, 0) }} p/ encantar este item.</p>{% endif %}
     {% if is_ammo %}
     <p class="muted" style="margin:8px 0;">Encanta o <strong>lote inteiro de {{ item.quantity }}</strong> &mdash;
       o bonus vale em todas. So o bonus de arma (sem teto de pontos).</p>
@@ -118,7 +122,7 @@
 
     <div class="cta-row" style="margin-top:14px;">
       <button class="btn btn-primary" id="confirm-btn" type="submit"
-        {% if active_job or not learned %}disabled{% endif %}>Confirmar encantamento</button>
+        {% if active_job or not learned or enchant_locked %}disabled{% endif %}>Confirmar encantamento</button>
       <a class="btn" href="{{ url_for('work.profession', key=prof.key) }}">Cancelar</a>
     </div>
     {% if active_job %}<p class="muted">Termine o trabalho atual antes de encantar.</p>{% endif %}

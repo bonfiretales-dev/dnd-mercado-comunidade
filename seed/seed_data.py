@@ -125,34 +125,37 @@ def _qty_name(cell):
 # ------------------------------------------------------------------ #
 def seed_professions():
     profs = [
-        ("minerador", "Minerador", "coleta", "Sabedoria",
+        ("minerador", "Minerador", "coleta", "Forca,Sabedoria",
          "Extrai metais e minerios das montanhas e cavernas. Base da linhagem de ferro do Ferreiro."),
-        ("lenhador", "Lenhador", "coleta", "Sabedoria",
+        ("lenhador", "Lenhador", "coleta", "Forca,Constituicao",
          "Colhe madeiras nobres e estruturais das florestas."),
-        ("herbalista", "Herbalista", "coleta", "Sabedoria",
+        ("herbalista", "Herbalista", "coleta", "Sabedoria,Inteligencia",
          "Coleta ervas, flores e fungos para consumiveis e reagentes."),
-        ("cacador", "Cacador", "coleta", "Destreza",
+        ("cacador", "Cacador", "coleta", "Destreza,Sabedoria",
          "Rastreia bestas e extrai glandulas, couros e reagentes animais."),
-        ("ferreiro", "Ferreiro", "artesao", "Forca",
+        ("ferreiro", "Ferreiro", "artesao", "Forca,Constituicao",
          "Forja bases de armas, armaduras e escudos a partir de 20 materiais do mesmo tier."),
-        ("coureiro", "Coureiro", "artesao", "Destreza",
+        ("coureiro", "Coureiro", "artesao", "Destreza,Constituicao",
          "Trabalha couro, peles e madeira (Cacador/Lenhador/Herbalista): arcos, chicotes, manguais, "
          "armaduras leves/medias, escudos e vestiveis (mascaras, chapeus, luvas, botas, cintos, bracadeiras)."),
-        ("alfaiate", "Alfaiate", "artesao", "Carisma",
+        ("alfaiate", "Alfaiate", "artesao", "Carisma,Destreza",
          "Costura capas, asas, mantos, roupas, tabardos, chapeus, luvas, mascaras, cartas e simbolos "
          "sagrados. Usa materiais de QUALQUER trabalho (sem cadeia fixa)."),
-        ("joalheiro", "Joalheiro", "artesao", "Inteligencia",
+        ("joalheiro", "Joalheiro", "artesao", "Inteligencia,Destreza",
          "Lapida joias e focos: cajados, varinhas, colares, simbolos sagrados, broches, brincos, "
          "lentes, oculos, tiaras, aneis e correntes. Usa materiais de QUALQUER trabalho."),
-        ("escultor", "Escultor", "artesao", "Sabedoria",
+        ("escultor", "Escultor", "artesao", "Destreza,Sabedoria",
          "Entalha madeira e osso: armas contusivas, arcos, bestas, dardos, armaduras leves/medias, "
          "escudos, cajados, varinhas e simbolos druidicos. NAO usa metal do Minerador."),
-        ("inventor", "Inventor", "artesao", "Inteligencia",
+        ("inventor", "Inventor", "artesao", "Inteligencia,Destreza",
          "Engenhoca polvora e mecanismos: armas de fogo, oculos, e consumiveis (bombas, municao "
          "para firearms e granadas). NAO usa materiais do Cacador."),
-        ("alquimista", "Alquimista", "artesao", "Inteligencia",
+        ("alquimista", "Alquimista", "artesao", "Inteligencia,Sabedoria",
          "Refina insumos: ligas, oleos, resinas e reagentes de forja."),
-        ("encantador", "Encantador", "encantamento", "Inteligencia",
+        ("escriba", "Escriba", "artesao", "Inteligencia,Sabedoria,Carisma",
+         "Transcreve magias em pergaminhos. Mistura Energia + 1 elemento p/ definir a escola; o "
+         "circulo (slot) vai ate o maior spell slot do personagem, com upcast. Int, Sab ou Car."),
+        ("encantador", "Encantador", "encantamento", "Inteligencia,Sabedoria,Carisma",
          "Desperta o poder: consome uma base crua + insumos e gera o item final encantado."),
     ]
     out = {}
@@ -425,6 +428,11 @@ INVENTOR_KINDS = {
     "municao": ("Municao", (2, 2, 2), 40),  # 1 forja faz 40 municoes (2 sets de 20)
     "granada": ("Granada", (3, 3, 2), 2),   # 1 forja faz 2 granadas
 }
+# Alquimista: 3 pocoes (mesmo kind 'pocao' -> 1 receita 'Pocao'/tier), cada base gateada por
+# elemento na forja (Radiante/Necrotico). 1 mistura = 2 pocoes. Economia de consumivel.
+ALQUIMISTA_KINDS = {
+    "pocao": ("Pocao", (4, 3, 3), 2),   # 1 mistura faz 2 pocoes
+}
 # Economia dos CONSUMIVEIS (aba "Consumiveis" do Crafting.xlsx). Cada forja de consumivel consome
 # EXATAMENTE 10 materiais (split 4/3/3: neutro=minerador, especifico=lenhador, reagente=herbalista).
 # O custo alvo do lote vem da planilha (~476 no T1); a planilha valora o material por tier (Valor
@@ -445,7 +453,7 @@ CONSUMABLE_MAT_VALUE = {1: 17, 2: 34, 3: 68, 4: 153, 5: 204, 6: 306}
 CONSUMABLE_MAT_COST = {1: 476, 2: 748, 3: 952, 4: 2448, 5: 3672, 6: 5508}
 CONSUMABLE_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000, 6: 1200}
 CONSUMABLE_SPLIT = (4, 3, 3)   # exatamente 10 materiais por forja
-CONSUMABLE_KINDS_SET = {"bomba", "municao", "granada", "flecha"}
+CONSUMABLE_KINDS_SET = {"bomba", "municao", "granada", "flecha", "pocao"}
 
 
 def _seed_flex_recipes(prof_id, kinds, split):
@@ -481,6 +489,44 @@ def _seed_flex_recipes(prof_id, kinds, split):
                 materials_cost=mcost, insumos_cost=icost, sale_value=sale,
             ))
             n += 1
+    db.session.flush()
+    return n
+
+
+# Economia do ESCRIBA (aba Consumiveis do "Copia de Crafting.xlsx"): por CIRCULO (1-9), nao tier.
+# Modelo "componentes + gold": o jogador da Energia + 1 elemento da escola (o portao); o CUSTO da
+# planilha e cobrado em GOLD (insumo). Venda = custo + lucro. Produz N pergaminhos por forja.
+ESCRIBA_OUTPUT = {1: 10, 2: 5, 3: 2, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1}
+ESCRIBA_COST   = {1: 340, 2: 425, 3: 306, 4: 306, 5: 510, 6: 1258, 7: 3536, 8: 7650, 9: 10200}
+ESCRIBA_PROFIT = {1: 250, 2: 250, 3: 250, 4: 250, 5: 400, 6: 400, 7: 650, 8: 800, 9: 1000}
+ESCRIBA_COMPONENTS = (2, 2)   # 2 materiais de Energia (neutro) + 2 do elemento da escola (especifico)
+# Tier dos componentes por circulo (HARDCODADO; espelha scribe.CIRCLE_MAT_TIER): T2->1-4, T3->5-6, T4->7, T5->8, T6->9.
+ESCRIBA_MAT_TIER = {1: 2, 2: 2, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 5, 9: 6}
+
+
+def _seed_escriba_recipes(prof_id):
+    """9 receitas de Pergaminho, uma por CIRCULO (tier=1..9). FKs nulos (fonte livre); o portao
+    Energia + elemento-da-escola e validado na forja.
+
+    Custo TOTAL (planilha) = valor dos componentes (materiais) + INSUMO (gold). Como nas outras
+    manufaturas, o insumo e a DIFERENCA: custo_alvo - valor dos componentes; assim o total
+    (materiais + gold) bate o alvo EXATO (nao soma por cima)."""
+    eq, sq = ESCRIBA_COMPONENTS
+    ncomp = eq + sq
+    n = 0
+    for c in range(1, 10):
+        mcost = ncomp * CONSUMABLE_MAT_VALUE[ESCRIBA_MAT_TIER[c]]   # valor dos 4 componentes (por tier)
+        icost = max(0, ESCRIBA_COST[c] - mcost)                     # insumo de gold = diferenca
+        db.session.add(Recipe(
+            profession_id=prof_id, base_type="Pergaminho", base_category="pergaminho",
+            family="Neutra", tier=c, result_name=f"Pergaminho ({c}o circulo)",
+            element_id=None, output_quantity=ESCRIBA_OUTPUT[c],
+            neutral_material_id=None, specific_material_id=None, reagent_material_id=None,
+            neutral_qty=eq, specific_qty=sq, reagent_qty=0,
+            materials_cost=mcost, insumos_cost=icost,
+            sale_value=ESCRIBA_COST[c] + ESCRIBA_PROFIT[c],
+        ))
+        n += 1
     db.session.flush()
     return n
 
@@ -625,38 +671,64 @@ def seed_lenhador_venom(elements):
     return n
 
 
-# Preenchimento da grade elemento x tier do INVENTOR (municao): garante >=1 material NAO-cacador
-# (minerador/lenhador/herbalista) por elemento x tier, p/ a municao alcancar todo elemento em todo
-# tier (paridade com a flecha). Distribuicao: ~37,5% minerador, ~37,5% lenhador, 25% herbalista.
-_INVGAP_NOUN = {"minerador": "Cristal", "lenhador": "Cerne", "herbalista": "Essencia"}
-_INVGAP_THEME = {"Fogo": "Igneo", "Gelo": "Glacial", "Acido": "Corrosivo", "Eletrico": "Voltaico",
-                 "Veneno": "Toxico", "Necrotico": "Morbido", "Radiante": "Fulgente",
-                 "Psiquico": "Onirico", "Trovao": "Ressonante", "Energia": "Arcano"}
-_INVGAP_PATTERN = ["minerador", "lenhador", "minerador", "herbalista",
-                   "lenhador", "minerador", "lenhador", "herbalista"]  # 3:3:2 = ~37/37/25%
+# Preenchimento da grade elemento x tier do INVENTOR (municao): 1 material NAO-cacador
+# (minerador/lenhador/herbalista) por celula que so tinha cacador, p/ a municao alcancar todo
+# elemento em todo tier (paridade com a flecha). NOMES CURADOS, um por celula: cada um ligado a
+# sua CLASSE (minerio = gema/pedra; madeira = arvore/galho/seiva; erva = flor/raiz/esporo) e ao
+# elemento, todos unicos. (tier, elemento, fonte, nome). Distribuicao: 11 minerio / 10 madeira / 7 erva.
+INVENTOR_GAP_MATERIALS = [
+    # --- MINERADOR (gemas/pedras/minerios) ---
+    (1, "Acido",    "minerador", "Vitriolo Bruto"),
+    (3, "Acido",    "minerador", "Geoda Corrosiva"),
+    (5, "Acido",    "minerador", "Nucleo de Acido Verde"),
+    (6, "Acido",    "minerador", "Lagrima do Abismo"),
+    (1, "Psiquico", "minerador", "Quartzo Sussurrante"),
+    (3, "Psiquico", "minerador", "Ametista Onirica"),
+    (6, "Psiquico", "minerador", "Cristal dos Mil Sonhos"),
+    (3, "Fogo",     "minerador", "Rubi Incandescente"),
+    (5, "Fogo",     "minerador", "Coracao de Magma"),
+    (6, "Fogo",     "minerador", "Brasa Primordial"),
+    (4, "Gelo",     "minerador", "Safira Glacial"),
+    # --- LENHADOR (arvores/galhos/seivas) ---
+    (1, "Eletrico", "lenhador", "Galho Faiscante"),
+    (2, "Eletrico", "lenhador", "Lenho Estatico"),
+    (3, "Eletrico", "lenhador", "Cerne Tempestuoso"),
+    (5, "Eletrico", "lenhador", "Carvalho do Trovao"),
+    (6, "Eletrico", "lenhador", "Arvore-Raio Ancestral"),
+    (3, "Gelo",     "lenhador", "Pinho Gelido"),
+    (6, "Gelo",     "lenhador", "Lenho do Inverno Eterno"),
+    (4, "Acido",    "lenhador", "Seiva Corrosiva"),
+    (4, "Psiquico", "lenhador", "Salgueiro dos Sonhos"),
+    (5, "Trovao",   "lenhador", "Tambor de Carvalho"),
+    # --- HERBALISTA (flores/raizes/esporos) ---
+    (1, "Trovao",   "herbalista", "Erva Ressoante"),
+    (3, "Trovao",   "herbalista", "Flor do Estrondo"),
+    (4, "Trovao",   "herbalista", "Raiz Trovejante"),
+    (6, "Trovao",   "herbalista", "Semente da Tempestade"),
+    (3, "Energia",  "herbalista", "Folha Arcana"),
+    (6, "Energia",  "herbalista", "Flor Sideral"),
+    (5, "Psiquico", "herbalista", "Esporo Onirico"),
+]
 
 
 def seed_inventor_gapfill(elements):
-    """Fecha a grade elemento x tier p/ a municao do Inventor: 1 material nao-cacador por celula
-    que so tinha cacador. role=especifico (pegavel pela municao). Idempotente."""
+    """Cria os materiais NAO-cacador CURADOS (INVENTOR_GAP_MATERIALS) que fecham a grade elemento x
+    tier da municao do Inventor. role=especifico (pegavel pela municao). Idempotente; pula a celula
+    se ela ja tiver material nao-cacador (ex.: vindo da planilha)."""
     noncac = ("minerador", "lenhador", "herbalista")
     tier_rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
     covered = {(m.tier, m.element.name) for m in Material.query.filter(
         Material.source_profession.in_(noncac)).all()
         if m.element and m.element.name != "Normal" and m.tier}
-    gaps = sorted((t, el) for t in range(1, 7) for el in elements
-                  if el != "Normal" and (t, el) not in covered)
     n = 0
-    for i, (tier, el) in enumerate(gaps):
-        src = _INVGAP_PATTERN[i % len(_INVGAP_PATTERN)]
-        mname = f"{_INVGAP_NOUN[src]} {_INVGAP_THEME.get(el, el)} T{tier}"
-        if Material.query.filter_by(name=mname).first():
+    for tier, el, src, name in INVENTOR_GAP_MATERIALS:
+        if (tier, el) in covered or Material.query.filter_by(name=name).first():
             continue
         sell, buy = _material_price(tier_rarity[tier])
         db.session.add(Material(
-            name=mname, rarity=tier_rarity[tier], tier=tier, role="especifico",
+            name=name, rarity=tier_rarity[tier], tier=tier, role="especifico",
             element_id=elements[el].id, affinity_raw=el, source_profession=src,
-            description=_thematic_desc(_INVGAP_NOUN[src], el),
+            description=_thematic_desc(_SOURCE_NOUN[src], el),
             sell_price=sell, buy_price=buy,
         ))
         n += 1
@@ -683,6 +755,8 @@ def run(verbose=True):
         n_joalheiro = _seed_flex_recipes(professions["joalheiro"].id, JOALHEIRO_KINDS, (6, 6, 4))
         n_escultor = _seed_flex_recipes(professions["escultor"].id, ESCULTOR_KINDS, (8, 6, 6))
         n_inventor = _seed_flex_recipes(professions["inventor"].id, INVENTOR_KINDS, (8, 6, 6))
+        n_alquimista = _seed_flex_recipes(professions["alquimista"].id, ALQUIMISTA_KINDS, (4, 3, 3))
+        n_escriba = _seed_escriba_recipes(professions["escriba"].id)   # pergaminhos por circulo 1-9
         n_ench = seed_enchantments(elements)
         db.session.commit()
         if verbose:
@@ -697,6 +771,8 @@ def run(verbose=True):
             print(f"  receitas joalheiro: {n_joalheiro}")
             print(f"  receitas escultor: {n_escultor}")
             print(f"  receitas inventor: {n_inventor}")
+            print(f"  receitas alquimista: {n_alquimista}")
+            print(f"  receitas escriba (pergaminhos): {n_escriba}")
             print(f"  espolios de caca (cacador): +{n_creatures}")
             print(f"  encantos   : {n_ench}")
             # sanity: distribuicao de materiais por profissao de coleta

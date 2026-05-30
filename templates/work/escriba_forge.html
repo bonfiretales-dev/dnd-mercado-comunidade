@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Escrever Pergaminho - Escriba{% endblock %}
+
+{% block content %}
+<section class="dashboard">
+  <h1>Escrever Pergaminho <span class="muted">&mdash; {{ prof.name }}</span></h1>
+  <p class="lead">Mistura <strong>Energia + 1 elemento</strong> para a escola; o c&iacute;rculo (slot)
+    vai at&eacute; o seu teto <strong>{{ ceiling }}&ordm;</strong> (upcast). A magia vem da sua lista de transcri&ccedil;&atilde;o.</p>
+
+  {% if active_job %}
+  <div class="card"><p class="muted">Voc&ecirc; j&aacute; tem um trabalho em andamento &mdash; conclua antes de escrever.</p>
+    <a class="btn" href="{{ url_for('work.profession', key='escriba') }}">Voltar</a></div>
+  {% else %}
+  <form method="post" action="{{ url_for('work.escriba_forjar') }}" class="card" style="display:grid;gap:16px;max-width:700px">
+    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end">
+      <div>
+        <label for="circulo">C&iacute;rculo (slot)</label>
+        <select id="circulo" name="circulo" style="width:auto" onchange="escUpdate()">
+          {% for c in circulos %}<option value="{{ c }}">{{ c }}&ordm; c&iacute;rculo</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="school">Escola</label>
+        <select id="school" name="school" style="width:auto" onchange="escUpdate()">
+          {% for s in schools %}<option value="{{ s.key }}" data-el="{{ s.element }}">{{ s.pt }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="muted" style="margin-left:auto;text-align:right;line-height:1.7">
+        Produz <strong id="econ-produz">&mdash;</strong> pergaminho(s)<br>
+        Gold <strong id="econ-custo" class="gold">&mdash;</strong> <span class="muted">+ componentes</span>
+      </div>
+    </div>
+
+    <div>
+      <label for="spell">Magia <span class="muted">(sua transcri&ccedil;&atilde;o &cap; escola &cap; &le; c&iacute;rculo &mdash; upcast)</span></label>
+      <select id="spell" name="spell"><option value="">&mdash;</option></select>
+      <p class="muted" id="spell-info" style="margin:4px 0 0"></p>
+    </div>
+
+    <div style="display:flex;gap:18px;flex-wrap:wrap">
+      <div style="flex:1;min-width:240px">
+        <label>Componente Energia <span class="muted">(<span id="comp-tier">T?</span>, x{{ comp_qty }})</span></label>
+        <select id="energia_id" name="energia_id"></select>
+      </div>
+      <div style="flex:1;min-width:240px">
+        <label>Componente <strong id="comp-el">elemento</strong> <span class="muted">(x{{ comp_qty }})</span></label>
+        <select id="elemento_id" name="elemento_id"></select>
+      </div>
+    </div>
+
+    <div class="cta-row">
+      <button class="btn btn-primary" type="submit">Escrever pergaminho</button>
+      <a class="btn" href="{{ url_for('work.profession', key='escriba') }}">Voltar</a>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const OWNED = {{ owned|tojson }};
+const MATTIER = {{ circle_mat_tier|tojson }};
+const ECON = {{ econ|tojson }};
+const COMP = {{ comp_qty }};
+
+// dropdowns via new Option()/textContent (sem innerHTML) — seguro contra XSS
+function fillMat(selId, element, tier) {
+  const sel = document.getElementById(selId);
+  sel.length = 0;
+  const list = (((OWNED[element] || {})[tier]) || []).filter(m => m.qty >= COMP);
+  if (!list.length) { sel.add(new Option('— sem ' + element + ' tier ' + tier + ' (precisa ' + COMP + ') —', '')); return; }
+  list.forEach(m => sel.add(new Option(m.name + ' (tem ' + m.qty + ')', m.id)));
+}
+
+function escUpdate() {
+  const circ = parseInt(document.getElementById('circulo').value, 10);
+  const schoolSel = document.getElementById('school');
+  const school = schoolSel.value;
+  const el = schoolSel.options[schoolSel.selectedIndex].dataset.el;
+  const tier = MATTIER[circ];
+  document.getElementById('comp-tier').textContent = 'T' + tier;
+  document.getElementById('comp-el').textContent = el;
+  const e = ECON[circ] || {};
+  document.getElementById('econ-produz').textContent = (e.produz != null ? e.produz : '—');
+  document.getElementById('econ-custo').textContent = (e.custo != null ? e.custo : 0) + ' g';
+  fillMat('energia_id', 'Energia', tier);
+  fillMat('elemento_id', el, tier);
+  const spellSel = document.getElementById('spell');
+  spellSel.length = 0; spellSel.add(new Option('carregando…', ''));
+  fetch('/api/escriba/spells?circulo=' + circ + '&school=' + encodeURIComponent(school))
+    .then(r => r.json()).then(list => {
+      spellSel.length = 0;
+      const info = document.getElementById('spell-info');
+      if (!list.length) {
+        spellSel.add(new Option('— nenhuma magia dessa escola na sua transcrição até o ' + circ + 'º —', ''));
+        info.textContent = ''; return;
+      }
+      list.forEach(s => sel_add(spellSel, s));
+      info.textContent = list.length + ' magia(s) elegível(is) — upcast no slot ' + circ + 'º.';
+    });
+}
+function sel_add(sel, s) { sel.add(new Option(s.level + 'º · ' + s.name, s.name)); }
+document.addEventListener('DOMContentLoaded', escUpdate);
+</script>
+{% endblock %}

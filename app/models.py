@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 from flask_login import UserMixin
@@ -37,7 +38,54 @@ class Character(db.Model):
     name = db.Column(db.String(64), nullable=False)
     gold = db.Column(db.Integer, default=0, nullable=False)
     level = db.Column(db.Integer, default=1, nullable=False)
+    # Multiclasse (base do Escriba): JSON [{"class","levels","arcane"}]. Ate 20 niveis somados.
+    classes_json = db.Column(db.Text, default="[]")
+    # Marca Draconica do EFA (talento): chave de UMA marca (ex.: "scribing") ou None.
+    mark = db.Column(db.String(40))
+    # Talento Potente Dragonmark: se True, TODA a lista da marca entra na transcricao
+    # (qualquer circulo); se False, so ate o maior circulo das classes.
+    has_potent = db.Column(db.Boolean, default=False, nullable=False)
+    # Atributos (1-10) + proficiencia (1-6). Hardcodados no MVP (settaveis no debug do Config).
+    # Base p/ a mecanica FUTURA de craft escalado: o "tier de craft" sera f(atributo-da-profissao,
+    # proficiencia); ao forjar item de tier menor, "soma a diferenca" e produz mais copias de uma vez.
+    # Por enquanto so as variaveis (nada as consome ainda).
+    forca = db.Column(db.Integer, default=1, nullable=False)
+    destreza = db.Column(db.Integer, default=1, nullable=False)
+    constituicao = db.Column(db.Integer, default=1, nullable=False)
+    inteligencia = db.Column(db.Integer, default=1, nullable=False)
+    sabedoria = db.Column(db.Integer, default=1, nullable=False)
+    carisma = db.Column(db.Integer, default=1, nullable=False)
+    proficiencia = db.Column(db.Integer, default=1, nullable=False)
     created_at = db.Column(db.DateTime, default=utcnow)
+
+    @property
+    def classes(self):
+        """Lista de classes do personagem (parse do classes_json). [] se vazio/invalido."""
+        try:
+            data = json.loads(self.classes_json or "[]")
+            return data if isinstance(data, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    @classes.setter
+    def classes(self, value):
+        self.classes_json = json.dumps(value or [])
+
+    @property
+    def attributes(self):
+        """Dict dos 6 atributos do personagem (nome da coluna -> valor)."""
+        return {a: getattr(self, a) for a in
+                ("forca", "destreza", "constituicao", "inteligencia", "sabedoria", "carisma")}
+
+    def attribute(self, name):
+        """Valor do atributo pelo nome (como em Profession.attribute, ex.: 'Inteligencia').
+        Normaliza acentos/caixa; 0 se desconhecido. Gancho p/ a mecanica futura olhar o atributo
+        da profissao que esta forjando."""
+        key = (name or "").strip().lower()
+        for a, b in (("ç", "c"), ("ã", "a"), ("á", "a"), ("é", "e"), ("ê", "e"),
+                     ("í", "i"), ("ó", "o"), ("ô", "o")):
+            key = key.replace(a, b)
+        return getattr(self, key) if key in self.attributes else 0
 
     inventory = db.relationship(
         "CharacterInventory", backref="character",
@@ -55,8 +103,13 @@ class Profession(db.Model):
     key = db.Column(db.String(40), unique=True, nullable=False)        # minerador, ferreiro, encantador
     name = db.Column(db.String(80), nullable=False)
     category = db.Column(db.String(20), nullable=False)                # coleta|artesao|consumivel|encantamento
-    attribute = db.Column(db.String(20))                               # Forca, Destreza, Inteligencia...
+    attribute = db.Column(db.String(60))   # 2+ atributos por virgula: "Forca,Constituicao" (score = o maior)
     description = db.Column(db.Text)
+
+    @property
+    def attribute_list(self):
+        """Atributos da profissao (split por virgula). O score de craft usa o MAIOR deles."""
+        return [a.strip() for a in (self.attribute or "").split(",") if a.strip()]
 
 
 class CharacterProfession(db.Model):
@@ -64,8 +117,10 @@ class CharacterProfession(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     character_id = db.Column(db.Integer, db.ForeignKey("characters.id"), nullable=False)
     profession_id = db.Column(db.Integer, db.ForeignKey("professions.id"), nullable=False)
-    attribute_bonus = db.Column(db.Integer, default=0)   # bonus de atributo (entra na reducao de insumos)
-    tool_expertise = db.Column(db.Integer, default=0)    # expertise na ferramenta (entra na reducao de insumos)
+    attribute_bonus = db.Column(db.Integer, default=0)   # (legado, nao usado)
+    tool_expertise = db.Column(db.Integer, default=0)    # (legado, nao usado)
+    # Expertise: se True, DOBRA a proficiencia no score de craft DESTA profissao (toggle no Config).
+    expertise = db.Column(db.Boolean, default=False, nullable=False)
 
     profession = db.relationship("Profession")
     __table_args__ = (

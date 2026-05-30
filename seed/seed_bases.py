@@ -233,6 +233,38 @@ def _add_consumable_bases(existing):
     return n
 
 
+# Pocoes do Alquimista (kind 'pocao', craft_key=alquimista). Cada base EXIGE elementos especificos
+# nos materiais da mistura (validado na forja, ver timers.POTION_REQUIREMENTS). 1 mistura = 2 pocoes.
+# Efeito escala como os consumiveis: 3d6 no T1 (+1d6 por tier).
+ALCHEMY_POTIONS = [
+    ("Pocao de Cura Menor",
+     "Bebida com uma acao: cura 3d6 no T1 (+1d6 por tier) de vida. Exige material Radiante na mistura."),
+    ("Pocao de Energia Nefasta",
+     "Cura 3d6 no T1 (+1d6 por tier) de um vampiro ou morto-vivo: a energia nefasta (necrotico) "
+     "restaura os mortos em vez de feri-los. Exige material Necrotico na mistura."),
+    ("Pocao Filosofal",
+     "Panaceia: cura 3d6 no T1 (+1d6 por tier) de QUALQUER criatura — ate mortos-vivos e constructos, "
+     "que normalmente nao podem ser curados. Exige Radiante + Necrotico na mistura."),
+]
+
+
+def _add_potion_bases(existing):
+    """Pocoes do Alquimista (kind 'pocao'). 1 receita 'Pocao'/tier compartilhada pelas 3; cada base
+    difere pelo requisito de elemento (timers.POTION_REQUIREMENTS). craft_key=alquimista, consumivel."""
+    n = 0
+    for name, props in ALCHEMY_POTIONS:
+        if name in existing:
+            continue
+        db.session.add(BaseTemplate(
+            kind="pocao", slot="", craft_key="alquimista",
+            name=name, name_clean=name, gender="f", category="consumivel",
+            armor_class="", properties=props, masteries="", price="", source="Alquimista",
+        ))
+        existing.add(name)
+        n += 1
+    return n
+
+
 def _add_druidic_base(existing):
     """Simbolo Druidico do Escultor (kind NOVO 'druidico')."""
     if "Simbolo Druidico" in existing:
@@ -258,6 +290,22 @@ def _add_arrow_base(existing):
         masteries="", price="", source="Escultor",
     ))
     existing.add("Flecha")
+    return 1
+
+
+def _add_scroll_base(existing):
+    """Pergaminho do Escriba (kind NOVO 'pergaminho'). 1 base; o circulo (slot) e a magia/escola
+    sao escolhidos na forja. craft_key=escriba, consumivel. Lote por forja (Recipe.output_quantity)."""
+    if "Pergaminho" in existing:
+        return 0
+    db.session.add(BaseTemplate(
+        kind="pergaminho", slot="", craft_key="escriba",
+        name="Pergaminho", name_clean="Pergaminho", gender="m", category="consumivel",
+        armor_class="", masteries="", price="", source="Escriba",
+        properties="Pergaminho de magia: Energia + 1 elemento define a escola; circulo ate o "
+                   "maior spell slot do personagem (upcast). A magia vem da lista de transcricao.",
+    ))
+    existing.add("Pergaminho")
     return 1
 
 
@@ -294,6 +342,8 @@ def run(verbose=True):
         n_arrow = _add_arrow_base(existing)
         n_fire = _add_firearm_bases(existing)
         n_consum = _add_consumable_bases(existing)
+        n_potion = _add_potion_bases(existing)
+        n_scroll = _add_scroll_base(existing)   # Pergaminho do Escriba
         n_escultor = _tag_escultor()   # compartilha bases existentes com o Escultor (craft_key)
         db.session.commit()
         if verbose:
@@ -308,9 +358,12 @@ def run(verbose=True):
             print(f"  flecha (escultor): {n_arrow}")
             print(f"  firearms (inventor): {n_fire}")
             print(f"  consumiveis (inventor): {n_consum}")
+            print(f"  pocoes (alquimista): {n_potion}")
+            print(f"  pergaminho (escriba): {n_scroll}")
             print(f"  bases compart. escultor (tag): {n_escultor}")
             print(f"  total no catalogo: {total}")
-    return n_weapons + n_armors + n_wear + n_cloth + n_jewel + n_druid + n_arrow + n_fire + n_consum
+    return (n_weapons + n_armors + n_wear + n_cloth + n_jewel + n_druid + n_arrow
+            + n_fire + n_consum + n_potion + n_scroll)
 
 
 if __name__ == "__main__":

@@ -3,9 +3,13 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models import Character, Profession, CharacterProfession, Material
-from app.services import inventory
+from app.services import inventory, spellcasting, dragonmarks, scribe
 
 bp = Blueprint("settings", __name__)
+
+# Os 6 atributos (coluna -> rotulo); usados no painel debug de Atributos & Proficiencia.
+ATTR_LABELS = [("forca", "Forca"), ("destreza", "Destreza"), ("constituicao", "Constituicao"),
+               ("inteligencia", "Inteligencia"), ("sabedoria", "Sabedoria"), ("carisma", "Carisma")]
 
 
 def profession_slots(character):
@@ -25,12 +29,57 @@ def index():
     active = None
     if current_user.active_character_id:
         active = db.session.get(Character, current_user.active_character_id)
+
+    # Multiclasse (debug do Escriba): linhas do formulario (1 por classe, prefilled) +
+    # o "array por classe" ja calculado (circulo de cada classe, separado).
+    current_classes = {c.get("class"): c for c in (active.classes if active else [])}
+    class_rows = []
+    for key in spellcasting.CLASS_ORDER:
+        cur = current_classes.get(key, {})
+        class_rows.append({
+            "key": key,
+            "label": spellcasting.LABELS[key],
+            "levels": cur.get("levels", 0) or 0,
+            "arcane": bool(cur.get("arcane")),
+            "has_arcane": key in spellcasting.ARCANE_CLASSES,
+            "base_type": spellcasting.TYPE_LABEL[spellcasting.BASE_CASTER[key]],
+        })
+    casting = spellcasting.breakdown(active.classes) if active else []
+    # Maior spell slot geral: soma multiclasse do D&D (sem Warlock e sem marca).
+    # Warlock/Mistico fica separado (Pact Magic), so anotado p/ depois.
+    overall_slot = spellcasting.overall_spell_slot(active.classes) if active else 0
+    pact_slot = spellcasting.warlock_pact_slot(active.classes) if active else 0
+
+    # Marca Draconica (EFA): opcoes do seletor + marca/Potente atuais (p/ o form).
+    mark_options = [{"key": k, "name": dragonmarks.MARKS[k]["name"]} for k in dragonmarks.MARK_ORDER]
+    current_mark = active.mark if active else None
+    has_potent = bool(active.has_potent) if active else False
+    # Lista de transcricao do Escriba, SEPARADA por fonte (classe / subclasse arcana / marca).
+    transcribe = scribe.transcribe_list(active) if active else []
+
+    # Atributos (1-10) + proficiencia (1-6) — variaveis hardcodadas (debug) p/ mecanica futura.
+    attr_rows = [{"key": k, "label": lbl, "value": getattr(active, k)} for k, lbl in ATTR_LABELS] \
+        if active else []
+    proficiencia = active.proficiencia if active else 1
+
     return render_template(
         "settings.html",
         characters=characters,
         professions=professions,
         active=active,
         slots=profession_slots(active) if active else 0,
+        class_rows=class_rows,
+        casting=casting,
+        total_class_levels=spellcasting.total_levels(active.classes) if active else 0,
+        max_class_levels=spellcasting.MAX_TOTAL_LEVELS,
+        overall_slot=overall_slot,
+        pact_slot=pact_slot,
+        mark_options=mark_options,
+        current_mark=current_mark,
+        has_potent=has_potent,
+        transcribe=transcribe,
+        attr_rows=attr_rows,
+        proficiencia=proficiencia,
     )
 
 
@@ -142,4 +191,87 @@ def debug_grant_materials():
         inventory.add_quantity(char.id, mat.id, 20)
     db.session.commit()
     flash(f"+20 de cada material ({len(materials)} tipos) no inventario de {char.name} (debug).", "info")
+    return redirect(url_for("settings.index"))
+
+
+@bp.route("/configuracoes/classes", methods=["POST"])
+@login_required
+def set_classes():
+    """Debug do Escriba: grava o multiclasse do personagem ativo (1 nivel por classe, soma <= 20).
+    Cada classe vira {class, levels[, arcane]} no classes_json; o circulo sai do spellcasting."""
+    if not current_user.active_character_id:
+        flash("Selecione um personagem ativo.", "danger")
+        return redirect(url_for("settings.index"))
+    char = db.session.get(Character, current_user.active_character_id)
+
+    rows = []
+    for key in spellcasting.CLASS_ORDER:
+        lv = request.form.get(f"lv_{key}", type=int) or 0
+        if lv <= 0:
+            continue
+        row = {"class": key, "levels": max(1, min(lv, spellcasting.MAX_TOTAL_LEVELS))}
+        if key in spellcasting.ARCANE_CLASSES:
+            row["arcane"] = bool(request.form.get(f"arc_{key}"))
+        rows.append(row)
+
+    total = sum(r["levels"] for r in rows)
+    if total > spellcasting.MAX_TOTAL_LEVELS:
+        flash(f"Soma dos niveis = {total} (maximo {spellcasting.MAX_TOTAL_LEVELS}). Nada salvo.", "danger")
+        return redirect(url_for("settings.index"))
+
+    # Marca Draconica: 1 so (radio). Vazio/desconhecido => sem marca.
+    mark = request.form.get("mark") or ""
+    char.mark = mark if mark in dragonmarks.MARKS else None
+    char.has_potent = bool(request.form.get("has_potent"))   # Talento Potente Dragonmark
+
+    char.classes = rows
+    db.session.commit()
+
+    bits = []
+    if rows:
+        casters = [c for c in spellcasting.breakdown(rows) if c["circle"] > 0]
+        bits.append(", ".join(f"{c['label']} {c['circle']}o circ." for c in casters) or "nenhuma conjura")
+    if char.mark:
+        bits.append(f"Marca: {dragonmarks.label(char.mark)} (+{len(dragonmarks.mark_spells(char.mark))} magias)")
+    flash(f"Salvo ({total}/{spellcasting.MAX_TOTAL_LEVELS} niveis). " + " | ".join(bits) if bits
+          else "Classes do personagem limpas.", "success" if bits else "info")
+    return redirect(url_for("settings.index"))
+
+
+@bp.route("/configuracoes/atributos", methods=["POST"])
+@login_required
+def set_attributes():
+    """Debug: grava os 6 atributos (clamp 1-10) + proficiencia (clamp 1-6) do personagem ativo.
+    So as variaveis; nada as consome ainda (mecanica de craft escalado vem depois)."""
+    if not current_user.active_character_id:
+        flash("Selecione um personagem ativo.", "danger")
+        return redirect(url_for("settings.index"))
+    char = db.session.get(Character, current_user.active_character_id)
+    for key, _label in ATTR_LABELS:
+        v = request.form.get(key, type=int)
+        if v is not None:
+            setattr(char, key, max(1, min(v, 10)))     # atributo 1-10
+    p = request.form.get("proficiencia", type=int)
+    if p is not None:
+        char.proficiencia = max(1, min(p, 6))          # proficiencia 1-6
+    db.session.commit()
+    resumo = ", ".join(f"{lbl} {getattr(char, k)}" for k, lbl in ATTR_LABELS)
+    flash(f"Atributos salvos: {resumo} | Proficiencia {char.proficiencia}.", "success")
+    return redirect(url_for("settings.index"))
+
+
+@bp.route("/configuracoes/profissao/expertise", methods=["POST"])
+@login_required
+def toggle_expertise():
+    """Liga/desliga a Expertise de uma profissao do personagem ativo (dobra a proficiencia no score)."""
+    if not current_user.active_character_id:
+        flash("Selecione um personagem ativo.", "danger")
+        return redirect(url_for("settings.index"))
+    char = db.session.get(Character, current_user.active_character_id)
+    cp = CharacterProfession.query.filter_by(
+        character_id=char.id, profession_id=request.form.get("profession_id", type=int)).first()
+    if cp:
+        cp.expertise = bool(request.form.get("expertise"))
+        db.session.commit()
+        flash(f"Expertise {'ligada' if cp.expertise else 'desligada'} em {cp.profession.name}.", "info")
     return redirect(url_for("settings.index"))

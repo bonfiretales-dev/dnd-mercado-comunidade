@@ -16,6 +16,7 @@
       {% if base.kind == "arma" %}<strong>{{ base.damage or '&mdash;'|safe }}</strong> {{ base.damage_type or '' }}
       {% else %}<strong>CA {{ base.armor_class or '&mdash;'|safe }}</strong>{% endif %}
       &middot; Tier {{ tier }} &middot; Custo: <span class="gold">{{ insumos_cost }}</span> gold
+      {% if discount %}<span class="muted">(de {{ base_insumo }} &mdash; &minus;{{ discount }}% por atributo+proficiencia)</span>{% endif %}
     </p>
     {% if base.properties %}<p class="muted">Propriedades: {{ base.properties }}</p>{% endif %}
     {% if base.masteries %}<p class="muted">Maestrias: {{ base.masteries }}</p>{% endif %}

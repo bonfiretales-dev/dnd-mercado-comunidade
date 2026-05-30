@@ -1,0 +1,302 @@
+{
+ "detection": {
+  "name": "Mark of Detection",
+  "house": "Medani",
+  "spells": {
+   "1": [
+    "Detect Evil and Good",
+    "Identify"
+   ],
+   "2": [
+    "Detect Thoughts",
+    "Find Traps"
+   ],
+   "3": [
+    "Clairvoyance",
+    "Nondetection"
+   ],
+   "4": [
+    "Arcane Eye",
+    "Divination"
+   ],
+   "5": [
+    "Legend Lore"
+   ]
+  }
+ },
+ "finding": {
+  "name": "Mark of Finding",
+  "house": "Tharashk",
+  "spells": {
+   "1": [
+    "Faerie Fire",
+    "Longstrider"
+   ],
+   "2": [
+    "Locate Animals or Plants",
+    "Mind Spike"
+   ],
+   "3": [
+    "Clairvoyance",
+    "Speak with Plants"
+   ],
+   "4": [
+    "Divination",
+    "Locate Creature"
+   ],
+   "5": [
+    "Commune with Nature"
+   ]
+  }
+ },
+ "handling": {
+  "name": "Mark of Handling",
+  "house": "Vadalis",
+  "spells": {
+   "1": [
+    "Command",
+    "Find Familiar"
+   ],
+   "2": [
+    "Beast Sense",
+    "Calm Emotions"
+   ],
+   "3": [
+    "Beacon of Hope",
+    "Conjure Animals"
+   ],
+   "4": [
+    "Aura of Life",
+    "Dominate Beast"
+   ],
+   "5": [
+    "Awaken"
+   ]
+  }
+ },
+ "healing": {
+  "name": "Mark of Healing",
+  "house": "Jorasco",
+  "spells": {
+   "1": [
+    "False Life",
+    "Healing Word"
+   ],
+   "2": [
+    "Arcane Vigor",
+    "Prayer of Healing"
+   ],
+   "3": [
+    "Aura of Vitality",
+    "Mass Healing Word"
+   ],
+   "4": [
+    "Aura of Life",
+    "Aura of Purity"
+   ],
+   "5": [
+    "Greater Restoration"
+   ]
+  }
+ },
+ "hospitality": {
+  "name": "Mark of Hospitality",
+  "house": "Ghallanda",
+  "spells": {
+   "1": [
+    "Goodberry",
+    "Sleep"
+   ],
+   "2": [
+    "Aid",
+    "Enhance Ability"
+   ],
+   "3": [
+    "Create Food and Water",
+    "Leomund's Tiny Hut"
+   ],
+   "4": [
+    "Aura of Purity",
+    "Mordenkainen's Private Sanctum"
+   ],
+   "5": [
+    "Hallow"
+   ]
+  }
+ },
+ "making": {
+  "name": "Mark of Making",
+  "house": "Cannith",
+  "spells": {
+   "1": [
+    "Identify",
+    "Tenser's Floating Disk"
+   ],
+   "2": [
+    "Continual Flame",
+    "Spiritual Weapon"
+   ],
+   "3": [
+    "Conjure Barrage",
+    "Elemental Weapon"
+   ],
+   "4": [
+    "Fabricate",
+    "Stone Shape"
+   ],
+   "5": [
+    "Creation"
+   ]
+  }
+ },
+ "passage": {
+  "name": "Mark of Passage",
+  "house": "Orien",
+  "spells": {
+   "1": [
+    "Expeditious Retreat",
+    "Jump"
+   ],
+   "2": [
+    "Find Steed",
+    "Pass without Trace"
+   ],
+   "3": [
+    "Blink",
+    "Phantom Steed"
+   ],
+   "4": [
+    "Dimension Door",
+    "Freedom of Movement"
+   ],
+   "5": [
+    "Teleportation Circle"
+   ]
+  }
+ },
+ "scribing": {
+  "name": "Mark of Scribing",
+  "house": "Sivis",
+  "spells": {
+   "1": [
+    "Command",
+    "Illusory Script"
+   ],
+   "2": [
+    "Animal Messenger",
+    "Silence"
+   ],
+   "3": [
+    "Sending",
+    "Tongues"
+   ],
+   "4": [
+    "Arcane Eye",
+    "Confusion"
+   ],
+   "5": [
+    "Dream"
+   ]
+  }
+ },
+ "sentinel": {
+  "name": "Mark of Sentinel",
+  "house": "Deneith",
+  "spells": {
+   "1": [
+    "Compelled Duel",
+    "Shield of Faith"
+   ],
+   "2": [
+    "Warding Bond",
+    "Zone of Truth"
+   ],
+   "3": [
+    "Counterspell",
+    "Protection from Energy"
+   ],
+   "4": [
+    "Death Ward",
+    "Guardian of Faith"
+   ],
+   "5": [
+    "Bigby's Hand"
+   ]
+  }
+ },
+ "shadow": {
+  "name": "Mark of Shadow",
+  "house": "Phiarlan",
+  "spells": {
+   "1": [
+    "Disguise Self",
+    "Silent Image"
+   ],
+   "2": [
+    "Darkness",
+    "Pass without Trace"
+   ],
+   "3": [
+    "Clairvoyance",
+    "Major Image"
+   ],
+   "4": [
+    "Greater Invisibility",
+    "Hallucinatory Terrain"
+   ],
+   "5": [
+    "Mislead"
+   ]
+  }
+ },
+ "storm": {
+  "name": "Mark of Storm",
+  "house": "Lyrandar",
+  "spells": {
+   "1": [
+    "Feather Fall",
+    "Fog Cloud"
+   ],
+   "2": [
+    "Levitate",
+    "Shatter"
+   ],
+   "3": [
+    "Sleet Storm",
+    "Wind Wall"
+   ],
+   "4": [
+    "Conjure Minor Elementals",
+    "Control Water"
+   ],
+   "5": [
+    "Conjure Elemental"
+   ]
+  }
+ },
+ "warding": {
+  "name": "Mark of Warding",
+  "house": "Kundarak",
+  "spells": {
+   "1": [
+    "Armor of Agathys",
+    "Sanctuary"
+   ],
+   "2": [
+    "Knock",
+    "Nystul's Magic Aura"
+   ],
+   "3": [
+    "Glyph of Warding",
+    "Magic Circle"
+   ],
+   "4": [
+    "Leomund's Secret Chest",
+    "Mordenkainen's Faithful Hound"
+   ],
+   "5": [
+    "Antilife Shell"
+   ]
+  }
+ }
+}

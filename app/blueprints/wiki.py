@@ -7,8 +7,8 @@ para uma aba futura.
 from flask import Blueprint, render_template
 from flask_login import login_required
 
-from app.models import Material, Element, Enchantment
-from app.services import enchant_data
+from app.models import Material, Element, Enchantment, BaseTemplate, Recipe, Profession
+from app.services import enchant_data, timers, scribe
 
 bp = Blueprint("wiki", __name__)
 
@@ -66,6 +66,25 @@ def index():
     slayers = sorted(({"element": el, "types": sorted(ts)} for el, ts in by_element.items()),
                      key=lambda x: x["element"])
 
+    # Pocoes do Alquimista: cada base EXIGE elementos especificos nos materiais da mistura
+    # (timers.POTION_REQUIREMENTS); o efeito vai em base.properties.
+    potions = [{"name": b.name,
+                "elements": timers.POTION_REQUIREMENTS.get(b.name, []),
+                "effect": (b.properties or "").strip()}
+               for b in BaseTemplate.query.filter_by(kind="pocao").order_by(BaseTemplate.id).all()]
+
+    # Escriba: receitas de escola (Energia + elemento) + economia por circulo (das receitas no DB).
+    schools = [{"school": scribe.SCHOOL_PT[s], "element": el} for s, el in scribe.SCHOOL_ELEMENT.items()]
+    escriba_prof = Profession.query.filter_by(key="escriba").first()
+    escriba_econ = []
+    if escriba_prof:
+        for r in (Recipe.query.filter_by(profession_id=escriba_prof.id)
+                  .order_by(Recipe.tier).all()):
+            escriba_econ.append({"circulo": r.tier, "produz": r.output_quantity,
+                                 "custo": (r.materials_cost or 0) + (r.insumos_cost or 0),  # total = mat+insumo
+                                 "gold": r.insumos_cost, "venda": r.sale_value,
+                                 "mat_tier": scribe.CIRCLE_MAT_TIER.get(r.tier)})
+
     return render_template(
         "wiki.html",
         materials=materials,
@@ -75,5 +94,8 @@ def index():
         element_spells=element_spells,
         defensive=defensive,
         slayers=slayers,
+        potions=potions,
+        schools=schools,
+        escriba_econ=escriba_econ,
         tiers=[1, 2, 3, 4, 5, 6],
     )

@@ -4,7 +4,7 @@
 {% block content %}
 <section class="dashboard">
   <h1>Wiki</h1>
-  <p class="lead">Referencia do mundo: materia-prima e encantamentos.</p>
+  <p class="lead">Referencia do mundo: materia-prima, encantamentos e pocoes.</p>
 
   <div class="cta-row" style="margin: 8px 0 18px;">
     <button class="btn btn-primary" id="tab-mat-btn" type="button" onclick="wikiTab('mat')">
@@ -12,6 +12,12 @@
     </button>
     <button class="btn" id="tab-ench-btn" type="button" onclick="wikiTab('ench')">
       Encantamentos ({{ enchantments|length }})
+    </button>
+    <button class="btn" id="tab-pot-btn" type="button" onclick="wikiTab('pot')">
+      Pocoes ({{ potions|length }})
+    </button>
+    <button class="btn" id="tab-esc-btn" type="button" onclick="wikiTab('esc')">
+      Escolas ({{ schools|length }})
     </button>
   </div>
 
@@ -142,17 +148,68 @@
       </tbody>
     </table>
   </div>
+
+  <!-- =============================== POCOES =============================== -->
+  <div id="tab-pot" style="display:none;">
+    <h3>Pocoes do Alquimista <span class="muted">(mistura gateada por elemento)</span></h3>
+    <p class="muted">O Alquimista mistura <strong>10 materiais</strong> (sem Minerador) e cada pocao
+      <strong>exige</strong> certos elementos entre eles &mdash; validado na forja. 1 mistura faz
+      <strong>2 pocoes</strong>. A <strong>Filosofal</strong> precisa dos 2 elementos em papeis
+      diferentes (ex.: especifico Radiante + reagente Necrotico), pois o neutro do Alquimista
+      (osso de Cacador) e Normal.</p>
+    <table>
+      <thead><tr><th>Pocao</th><th>Exige</th><th>Efeito</th></tr></thead>
+      <tbody>
+        {% for p in potions %}
+        <tr>
+          <td><strong>{{ p.name }}</strong></td>
+          <td>{% for e in p.elements %}<span class="elem-tag">{{ e }}</span> {% endfor %}{% if not p.elements %}&mdash;{% endif %}</td>
+          <td class="muted">{{ p.effect }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- =============================== ESCOLAS (Escriba) =============================== -->
+  <div id="tab-esc" style="display:none;">
+    <h3>Pergaminhos do Escriba <span class="muted">(escola = Energia + 1 elemento)</span></h3>
+    <p class="muted">O Escriba transcreve magias em pergaminhos. A <strong>escola</strong> da magia vem
+      da mistura <strong>Energia + 1 elemento</strong> nos componentes; o <strong>circulo</strong> (slot)
+      vai ate o maior spell slot do personagem, com <strong>upcast</strong> (grava magia de nivel menor
+      da escola num slot maior). A magia sai da sua lista de transcricao.</p>
+    <table>
+      <thead><tr><th>Escola</th><th>Mistura (componentes)</th></tr></thead>
+      <tbody>
+        {% for s in schools %}
+        <tr><td><strong>{{ s.school }}</strong></td>
+            <td><span class="elem-tag">Energia</span> + <span class="elem-tag">{{ s.element }}</span></td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:20px;">Economia por circulo <span class="muted">(tier do componente hardcodado)</span></h3>
+    <table>
+      <thead><tr><th>Circulo</th><th>Produz</th><th>Tier comp.</th><th>Custo total</th>
+                 <th>Gold (insumo)</th><th>Venda</th></tr></thead>
+      <tbody>
+        {% for e in escriba_econ %}
+        <tr><td>{{ e.circulo }}&ordm;</td><td>{{ e.produz }}</td><td>T{{ e.mat_tier }}</td>
+            <td>{{ e.custo }}</td><td>{{ e.gold }}</td><td>{{ e.venda }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}
 
 {% block scripts %}
 <script>
 function wikiTab(which) {
-  var mat = which === 'mat';
-  document.getElementById('tab-mat').style.display = mat ? '' : 'none';
-  document.getElementById('tab-ench').style.display = mat ? 'none' : '';
-  document.getElementById('tab-mat-btn').className = mat ? 'btn btn-primary' : 'btn';
-  document.getElementById('tab-ench-btn').className = mat ? 'btn' : 'btn btn-primary';
+  ['mat', 'ench', 'pot', 'esc'].forEach(function (t) {
+    document.getElementById('tab-' + t).style.display = (t === which) ? '' : 'none';
+    document.getElementById('tab-' + t + '-btn').className = (t === which) ? 'btn btn-primary' : 'btn';
+  });
 }
 function wikiFilter() {
   var tier = document.getElementById('f-tier').value;

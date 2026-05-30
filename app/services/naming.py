@@ -41,7 +41,7 @@ SIMPLE_NAME_KINDS = {"mascara", "chapeu", "luvas", "botas", "cinto", "bracadeira
                      "capa", "asas", "manto", "roupa", "tabardo", "carta", "simbolo",
                      "cajado", "varinha", "colar", "broche", "brinco", "lente",
                      "oculos", "tiara", "anel", "corrente", "druidico",
-                     "bomba", "municao", "granada", "flecha"}
+                     "bomba", "municao", "granada", "flecha", "pocao"}
 
 
 def _agree(adjective, gender):

@@ -13,7 +13,7 @@ from app.models import (
     Job, Material, Recipe, Item, BaseTemplate, CharacterInventory, Enchantment,
     Element, utcnow,
 )
-from app.services import inventory, naming, enchant_rules, enchant_data
+from app.services import inventory, naming, enchant_rules, enchant_data, scribe, crafting
 
 
 class JobError(Exception):
@@ -118,15 +118,30 @@ _KIND_TO_BASE_TYPE = {
     "bomba": "Bomba", "municao": "Municao", "granada": "Granada",
     # consumivel do Escultor (flecha) — igual a municao (lote, sem dano de area proprio)
     "flecha": "Flecha",
+    # pocao do Alquimista (1 kind, varias bases gateadas por elemento)
+    "pocao": "Pocao",
+    # pergaminho do Escriba (1 base; circulo/escola/magia escolhidos na forja)
+    "pergaminho": "Pergaminho",
 }
 
-# Kinds CONSUMIVEIS (Inventor): o item forjado fica status='consumivel' e em lote (Item.quantity).
-CONSUMABLE_KINDS = {"bomba", "municao", "granada", "flecha"}
+# Kinds CONSUMIVEIS: o item forjado fica status='consumivel' e em lote (Item.quantity).
+CONSUMABLE_KINDS = {"bomba", "municao", "granada", "flecha", "pocao", "pergaminho"}
 
-# Fontes que um artesao NAO pode usar (denylist por profissao): Alfaiate (tecido/couro) e
-# Escultor (madeira/osso) nao usam Minerador; Inventor (polvora/mecanismo) nao usa Cacador.
-# Joalheiro usa tudo.
-FORBIDDEN_SOURCES = {"alfaiate": {"minerador"}, "escultor": {"minerador"}, "inventor": {"cacador"}}
+# Fontes que um artesao NAO pode usar (denylist por profissao): Alfaiate (tecido/couro),
+# Escultor (madeira/osso) e Alquimista (botanica/essencias) nao usam Minerador; Inventor
+# (polvora/mecanismo) nao usa Cacador. Joalheiro usa tudo.
+FORBIDDEN_SOURCES = {"alfaiate": {"minerador"}, "escultor": {"minerador"},
+                     "inventor": {"cacador"}, "alquimista": {"minerador"}}
+
+# Pocoes do Alquimista: cada base EXIGE os elementos abaixo entre os materiais da mistura.
+# Logica vital: Radiante cura os VIVOS; Necrotico cura os MORTOS-VIVOS (energia nefasta restaura
+# os mortos); a Filosofal (ambos) cura QUALQUER criatura. O 1o da lista vira o elemento
+# "principal" da pocao (tag/flavor). Validado em start_forge.
+POTION_REQUIREMENTS = {
+    "Pocao de Cura Menor":      ["Radiante"],
+    "Pocao de Energia Nefasta": ["Necrotico"],
+    "Pocao Filosofal":          ["Radiante", "Necrotico"],
+}
 
 
 def _find_forge_recipe(base_type, tier, family="Neutra", profession_id=None):
@@ -144,7 +159,7 @@ def _find_forge_recipe(base_type, tier, family="Neutra", profession_id=None):
 
 
 def _pick_chosen(character_id, role, material_id, tier, needed,
-                 expected_source=None, forbidden_sources=None):
+                 expected_source=None, forbidden_sources=None, ignore_role=False):
     """Valida o material ESCOLHIDO pelo jogador p/ um papel e exige `needed` dele.
 
     Diferente da coleta automatica antiga (maior pilha): aqui o jogador decide
@@ -159,7 +174,9 @@ def _pick_chosen(character_id, role, material_id, tier, needed,
     if not material_id:
         raise JobError(f"Escolha um material do tipo '{role}' (tier {tier}).")
     mat = db.session.get(Material, material_id)
-    if mat is None or mat.role != role:
+    if mat is None:
+        raise JobError(f"Material invalido para o papel '{role}'.")
+    if not ignore_role and mat.role != role:   # pergaminho: componentes sao por elemento, qualquer papel
         raise JobError(f"Material invalido para o papel '{role}'.")
     if expected_source and mat.source_profession != expected_source:
         raise JobError(
@@ -198,7 +215,8 @@ def _pick_damage_element(kind, damage_element, neutral, specific, reagent):
 
 
 def start_forge(character, base_template, tier, profession,
-                neutral_id=None, specific_id=None, reagent_id=None, damage_element=None):
+                neutral_id=None, specific_id=None, reagent_id=None, damage_element=None,
+                scroll_school=None, scroll_spell=None):
     """Inicia a forja de uma base com os materiais ESCOLHIDOS pelo jogador.
 
     Consome a contagem cheia (8/6/6 arma, 10/5/5 armadura, 9/6/5 escudo) de cada
@@ -211,8 +229,19 @@ def start_forge(character, base_template, tier, profession,
     if recipe is None:
         raise JobError(f"{profession.name} nao tem receita de {base_type} tier {tier}.")
 
+    # Gate por atributo+proficiencia (atributo da profissao). T1 todos; T2+ exige score minimo.
+    # Pergaminho usa o tier do COMPONENTE (CIRCLE_MAT_TIER[circulo]).
+    score = crafting.craft_score(character, profession)
+    eff_tier = crafting.effective_tier(base_template.kind, tier)
+    if not crafting.tier_unlocked(score, eff_tier):
+        raise JobError(f"{profession.name} tier {eff_tier} exige atributo+proficiencia >= "
+                       f"{crafting.TIER_THRESHOLD[eff_tier]} ({profession.attribute or '?'} + prof). "
+                       f"Voce tem {score}.")
+
     # valida e reserva os materiais escolhidos por papel (contagem + FONTE vem da receita)
     forbidden = FORBIDDEN_SOURCES.get(profession.key)   # denylist da profissao (ex.: alfaiate)
+    # Pergaminho: o tier dos COMPONENTES e hardcodado pelo circulo (nao e o circulo). Demais: tier=tier.
+    mat_tier = scribe.CIRCLE_MAT_TIER.get(tier, tier) if base_template.kind == "pergaminho" else tier
     chosen = {}
     for role, material_id, qty, expected in (
         ("neutro", neutral_id, recipe.neutral_qty, recipe.neutral_material),
@@ -221,9 +250,47 @@ def start_forge(character, base_template, tier, profession,
     ):
         if qty and qty > 0:
             src = expected.source_profession if expected else None
-            chosen[role] = (_pick_chosen(character.id, role, material_id, tier, qty, src, forbidden), qty)
+            chosen[role] = (_pick_chosen(character.id, role, material_id, mat_tier, qty, src, forbidden,
+                                         ignore_role=(base_template.kind == "pergaminho")), qty)
 
-    cost = recipe.insumos_cost or 0
+    # pocao: a mistura EXIGE certos elementos entre os 3 materiais (gate de receita do Alquimista)
+    potion_element_id = None
+    if base_template.kind == "pocao":
+        required = POTION_REQUIREMENTS.get(base_template.name, [])
+        present = {m.element.name for (m, _q) in chosen.values()
+                   if m.element and (m.element.name or "").lower() != "normal"}
+        falta = [e for e in required if e not in present]
+        if falta:
+            raise JobError(f"'{base_template.name}' exige {' + '.join(required)} na mistura "
+                           f"(falta: {', '.join(falta)}). Escolha materiais desses elementos.")
+        if required:
+            el = Element.query.filter_by(name=required[0]).first()
+            potion_element_id = el.id if el else None
+
+    # pergaminho: portao Energia + elemento-da-escola; valida o circulo (upcast) e a magia escolhida
+    scroll_element_id = None
+    if base_template.kind == "pergaminho":
+        if scroll_school not in scribe.SCHOOL_ELEMENT:
+            raise JobError("Escolha uma escola de magia valida.")
+        ceiling = scribe.max_scroll_circle(character)
+        if tier > ceiling:
+            raise JobError(f"Circulo {tier} acima do seu teto ({ceiling}o = maior spell slot"
+                           f"{' / Potente' if character.has_potent else ''}).")
+        req_el = scribe.SCHOOL_ELEMENT[scroll_school]
+        present = {m.element.name for (m, _q) in chosen.values()
+                   if m.element and (m.element.name or "").lower() != "normal"}
+        falta = [e for e in ("Energia", req_el) if e not in present]
+        if falta:
+            raise JobError(f"Pergaminho de {scribe.SCHOOL_PT[scroll_school]} exige Energia + "
+                           f"{req_el} nos componentes (falta: {', '.join(falta)}).")
+        eligible = {nm for _lvl, nm in scribe.scribable_spells(character, scroll_school, tier)}
+        if scroll_spell not in eligible:
+            raise JobError(f"'{scroll_spell}' nao esta na sua transcricao de "
+                           f"{scribe.SCHOOL_PT[scroll_school]} ate o {tier}o circulo.")
+        el = Element.query.filter_by(name=req_el).first()
+        scroll_element_id = el.id if el else None
+
+    cost = crafting.discounted(recipe.insumos_cost or 0, score, eff_tier)   # desconto por atributo+prof
     if character.gold < cost:
         raise JobError(f"Gold insuficiente: forjar custa {cost}, voce tem {character.gold}.")
 
@@ -238,7 +305,15 @@ def start_forge(character, base_template, tier, profession,
     specific_mat = chosen.get("especifico", (None,))[0]
     reagent_mat = chosen.get("reagente", (None,))[0]
     result_name = naming.build_item_name(base_template, neutral_mat, specific_mat)
-    if base_template.kind in CONSUMABLE_KINDS:
+    family_out = recipe.family
+    if base_template.kind == "pergaminho":
+        # pergaminho: nome = a magia + circulo; 'family' guarda a escola; elemento = o da escola
+        result_name = f"Pergaminho de {scroll_spell} ({tier}o circulo)"
+        family_out = scribe.SCHOOL_PT[scroll_school]
+        element_id = scroll_element_id
+    elif base_template.kind == "pocao":
+        element_id = potion_element_id   # elemento principal da pocao (Radiante/Necrotico)
+    elif base_template.kind in CONSUMABLE_KINDS:
         # bomba/granada: o JOGADOR escolhe o tipo de dano entre os elementos dos materiais
         # escolhidos (ou Fogo padrao). Municao nao tem dano de area -> fica Normal/None.
         element_id = _pick_damage_element(base_template.kind, damage_element,
@@ -254,7 +329,8 @@ def start_forge(character, base_template, tier, profession,
         recipe_id=recipe.id,
         inputs_json=json.dumps({
             "base_template_id": base_template.id, "tier": tier,
-            "family": recipe.family, "result_name": result_name,
+            "family": family_out, "result_name": result_name,
+            "scroll_school": scroll_school, "scroll_spell": scroll_spell,
             "sale_value": recipe.sale_value or 0,
             "element_id": element_id, "quantity": out_qty,
             "neutral_material_id": neutral_mat.id if neutral_mat else None,
@@ -347,6 +423,13 @@ def start_enchant(character, item, choices, attunement, profession):
     elif item.status != "cru":
         raise JobError("So da para encantar um item cru (forjado e ainda nao encantado).")
     tier = item.tier or 1
+    # Gate por atributo+proficiencia do encantador (Int) — mesma regra da forja.
+    etier = max(1, min(tier, 6))
+    score = crafting.craft_score(character, profession)
+    if not crafting.tier_unlocked(score, etier):
+        raise JobError(f"Encantar tier {etier} exige atributo+proficiencia >= "
+                       f"{crafting.TIER_THRESHOLD[etier]} ({profession.attribute or '?'} + prof). "
+                       f"Voce tem {score}.")
     elements = _item_elements(item)
 
     errs = enchant_rules.validate(choices, kind, tier, attunement, elements)
@@ -371,6 +454,7 @@ def start_enchant(character, item, choices, attunement, profession):
         # sai do INSUMO -> mesmo custo total e mesmo lucro do encanto de arma (regra de 3).
         tt = max(1, min(6, tier or 1))
         insumos = max(0, sale_value - enchant_rules.ENCHANT_PROFIT[tt] - (item.gold_value or 0))
+    insumos = crafting.discounted(insumos, score, etier)   # desconto por atributo+proficiencia
     if character.gold < insumos:
         raise JobError(f"Gold insuficiente: encantar custa {insumos}, voce tem {character.gold}.")
     character.gold -= insumos

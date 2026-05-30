@@ -66,7 +66,8 @@
        "simbolo": "Simbolos", "cajado": "Cajados", "varinha": "Varinhas", "colar": "Colares",
        "broche": "Broches", "brinco": "Brincos", "lente": "Lentes", "oculos": "Oculos",
        "tiara": "Tiaras", "anel": "Aneis", "corrente": "Correntes", "druidico": "Artefatos Druidicos",
-       "bomba": "Bombas", "municao": "Municao", "granada": "Granadas", "flecha": "Flechas"} %}
+       "bomba": "Bombas", "municao": "Municao", "granada": "Granadas", "flecha": "Flechas",
+       "pocao": "Pocoes"} %}
   <h2>Seu estoque de materiais (por tier)</h2>
   <p class="muted">
     <strong>Regra dos 20</strong>: cada forja consome <strong>20 materiais</strong> do mesmo tier,
@@ -92,6 +93,10 @@
   {% endif %}
 
   <h2>Bases forjaveis</h2>
+  <p class="muted">Seu <strong>score de craft</strong> aqui = <strong>{{ craft_score }}</strong>
+    (maior de [{{ prof.attribute_list|join(', ') }}] + proficiencia, &times;2 com expertise). Liberados:
+    {% for t in unlocked_tiers %}T{{ t }}{% if tier_discounts[t] %} (&minus;{{ tier_discounts[t] }}%){% endif %}{% if not loop.last %} &middot; {% endif %}{% endfor %}.
+    <span class="muted">(T2 exige 6, T3 8, T4 9, T5 11, T6 12; desconto = 10%/ponto acima, ate 30%.)</span></p>
   {% for k in bases|map(attribute="kind")|unique|list %}
     {% set group = bases|selectattr("kind", "equalto", k)|list %}
     {% if group %}
@@ -112,19 +117,25 @@
             {% if b.kind == "arma" %}{{ b.damage or '&mdash;'|safe }} {{ b.damage_type or '' }}
             {% elif b.armor_class %}CA {{ b.armor_class }}
             {% elif b.kind in ["bomba", "granada"] %}<span class="muted">3d6+/tier (tipo na forja)</span>
+            {% elif b.kind == "pergaminho" %}<span class="muted">magia (circulo/escola na forja)</span>
             {% else %}<span class="muted">{{ b.category or 'vestivel' }}</span>{% endif %}
           </td>
           <td class="muted">{{ b.properties or '&mdash;'|safe }}</td>
           <td class="muted">{{ b.masteries or '&mdash;'|safe }}</td>
           <td>
+            {% if b.kind == "pergaminho" %}
+            <a class="btn btn-sm btn-primary{% if active_job or not learned %} disabled{% endif %}"
+               href="{{ url_for('work.escriba_forge') }}">Escrever&hellip;</a>
+            {% else %}
             <form method="get" action="{{ url_for('work.forjar_select', key=prof.key) }}"
                   style="display:flex;gap:6px;align-items:center;">
               <input type="hidden" name="base_template_id" value="{{ b.id }}">
               <select name="tier" style="width:auto;">
-                {% for t in forge_tiers %}<option value="{{ t }}">T{{ t }}</option>{% endfor %}
+                {% for t in forge_tiers if t in unlocked_tiers %}<option value="{{ t }}">T{{ t }}{% if tier_discounts[t] %} (&minus;{{ tier_discounts[t] }}%){% endif %}</option>{% endfor %}
               </select>
               <button class="btn btn-sm btn-primary" {% if active_job or not learned %}disabled{% endif %}>Forjar&hellip;</button>
             </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
