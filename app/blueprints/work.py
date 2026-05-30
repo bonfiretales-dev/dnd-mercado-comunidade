@@ -85,15 +85,17 @@ def profession(key):
                       .group_by(Material.role, Material.tier).all())
         forge_stock = {(role, tier): int(total) for role, tier, total in stock_rows}
 
-    # itens crus encantaveis (forjados, status cru, nao listados) — apenas encantador
+    # itens encantaveis (forjados crus + lotes de municao/flecha sem bonus), nao listados — encantador
     cru_items = []
     if prof.category == "encantamento":
         listed = {r for (r,) in db.session.query(MarketListing.ref_id)
                   .filter_by(listing_type="item", status="ativo").all()}
-        cru_items = [it for it in (Item.query
-                     .filter_by(owner_character_id=char.id, status="cru")
-                     .order_by(Item.created_at.desc()).all())
-                     if it.id not in listed]
+        owned = (Item.query.filter_by(owner_character_id=char.id)
+                 .order_by(Item.created_at.desc()).all())
+        cru_items = [it for it in owned if it.id not in listed and (
+            it.status == "cru"
+            or (it.base_type in enchant_rules.AMMO_KINDS and it.status == "consumivel"
+                and not it.enchant_json))]
 
     # inventario relevante (materiais cuja fonte e esta profissao)
     inv_rows = (db.session.query(CharacterInventory, Material)
@@ -247,11 +249,12 @@ def forjar(key):
     neutral_id = request.form.get("neutral_id", type=int)
     specific_id = request.form.get("specific_id", type=int)
     reagent_id = request.form.get("reagent_id", type=int)
+    damage_element = request.form.get("damage_element")   # bomba/granada: tipo de dano escolhido
 
     try:
         job = timers.start_forge(char, base, tier, prof,
                                  neutral_id=neutral_id, specific_id=specific_id,
-                                 reagent_id=reagent_id)
+                                 reagent_id=reagent_id, damage_element=damage_element)
     except timers.JobError as e:
         # devolve p/ a pagina de selecao mantendo base+tier, p/ corrigir a escolha
         flash(str(e), "warning")
@@ -280,13 +283,21 @@ def encantar_select(key):
 
     item_id = request.args.get("item_id", type=int)
     item = db.session.get(Item, item_id) if item_id else None
-    if item is None or item.owner_character_id != char.id or item.status != "cru":
-        flash("Item invalido para encantar (precisa ser um item cru seu).", "error")
+    is_ammo = item is not None and item.base_type in enchant_rules.AMMO_KINDS
+    valid = item is not None and item.owner_character_id == char.id and (
+        (item.status == "consumivel" and not item.enchant_json) if is_ammo
+        else item.status == "cru")
+    if not valid:
+        flash("Item invalido para encantar (item cru, ou lote de municao/flecha sem encanto).", "error")
         return redirect(url_for("work.profession", key=key))
 
     kind = item.base_type or "arma"
     tier = item.tier or 1
+    is_ammo = kind in enchant_rules.AMMO_KINDS   # municao/flecha: so bonus, sem teto de pontos
     elements = timers._item_elements(item)   # array dos elementos (nao-Normal) do item
+    # municao/flecha: tipos de criatura "matavel" liberados pelos elementos do material
+    slayer_options = enchant_data.slayers_for_elements(elements) if is_ammo else []
+    slayer_dice = enchant_rules.AMMO_MAX_BONUS[max(1, min(6, tier))] if is_ammo else 0  # +Nd6 por tier
 
     # magia por elemento (nome+desc) p/ montar as opcoes do slot 3
     spells = {}
@@ -296,6 +307,8 @@ def encantar_select(key):
             spells[el] = list(sp)
 
     insumos, sale_value = enchant_rules.enchant_cost(tier)
+    if is_ammo:   # venda PADRAO (igual arma); a diferenca do valor do lote sai do insumo
+        insumos = max(0, sale_value - enchant_rules.ENCHANT_PROFIT[max(1, min(6, tier))] - (item.gold_value or 0))
     no_slot, with_slot = enchant_rules.POINTS_CEILING.get(tier, (2, 4))
     allow = enchant_rules.allowed(kind, tier)
     # efeitos defensivos liberados p/ o slot 1 (so armadura/escudo): [(key, dict), ...]
@@ -306,8 +319,8 @@ def encantar_select(key):
 
     return render_template(
         "work/enchant_select.html",
-        char=char, prof=prof, item=item, kind=kind, tier=tier,
-        elements=elements, spells=spells,
+        char=char, prof=prof, item=item, kind=kind, tier=tier, is_ammo=is_ammo,
+        elements=elements, spells=spells, slayer_options=slayer_options, slayer_dice=slayer_dice,
         allow=allow, defensives=defensives,
         evasion=evasion, evasion_possible=evasion_possible,
         rarity_name=enchant_rules.RARITY_NAME.get(tier, ""),
@@ -338,7 +351,10 @@ def encantar(key):
 
     item_id = request.form.get("item_id", type=int)
     item = db.session.get(Item, item_id) if item_id else None
-    if item is None or item.owner_character_id != char.id or item.status != "cru":
+    is_ammo = item is not None and item.base_type in enchant_rules.AMMO_KINDS
+    valid = item is not None and item.owner_character_id == char.id and (
+        (item.status == "consumivel" and not item.enchant_json) if is_ammo else item.status == "cru")
+    if not valid:
         flash("Item invalido para encantar.", "error")
         return redirect(url_for("work.profession", key=key))
 
@@ -346,6 +362,7 @@ def encantar(key):
         "slot1": request.form.get("slot1") or "",   # 'b1'/'b2'/'b3' ou chave defensiva
         "slot2": request.form.get("slot2") or "",   # 'd:<El>:<n>' / 'r:<El>' / 'evasion'
         "spell": request.form.get("spell") or "",   # 's:<El>:<circulo>'
+        "slayer": request.form.get("slayer") or "",  # municao/flecha: tipo de criatura "matadora de"
     }
     attunement = bool(request.form.get("attunement"))
 

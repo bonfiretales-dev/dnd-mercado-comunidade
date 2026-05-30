@@ -120,6 +120,7 @@ class Recipe(db.Model):
     materials_cost = db.Column(db.Integer)                        # custo de materiais (referencia)
     insumos_cost = db.Column(db.Integer)                          # custo de insumos (gold gasto p/ forjar)
     sale_value = db.Column(db.Integer)                            # valor de venda da base crua
+    output_quantity = db.Column(db.Integer, default=1)            # quantos itens por forja (consumiveis: municao=20)
 
     profession = db.relationship("Profession")
     element = db.relationship("Element")
@@ -206,7 +207,8 @@ class Item(db.Model):
     enchant_level = db.Column(db.Integer, default=0)
     enchant_json = db.Column(db.Text)   # build dos 3 slots do encantamento (bonus/dano-resist/efeito + flavor)
     gold_value = db.Column(db.Integer, default=0)
-    status = db.Column(db.String(20), default="cru")             # cru|encantado
+    quantity = db.Column(db.Integer, default=1)                  # lote (consumiveis: municao=20); demais=1
+    status = db.Column(db.String(20), default="cru")             # cru|encantado|consumivel
     crafted_by = db.Column(db.Integer, db.ForeignKey("characters.id"))
     created_at = db.Column(db.DateTime, default=utcnow)
 
@@ -246,6 +248,29 @@ class Item(db.Model):
             })
         return out
 
+    def consumable_damage(self):
+        """Dano de area de bomba/granada: (2+tier)d6 — 3d6 no tier 1, +1d6 por tier.
+
+        O TIPO de dano e o `element` que o jogador escolheu na forja (entre os elementos dos
+        3 materiais), gravado em `element_id`; Fogo por padrao quando nada foi escolhido /
+        todos eram Normal. None p/ itens sem dano de area (ex.: municao, insumo da arma de fogo).
+        """
+        if self.base_type not in ("bomba", "granada"):
+            return None
+        tier = self.tier or 1
+        dice = 2 + tier   # tier 1 -> 3d6; +1d6 por tier acima
+        el = self.element.name if self.element else None
+        dtype = el if (el and el.lower() != "normal") else "Fogo"
+        return f"{dice}d6 de {dtype}"
+
+    def consumable_save_dc(self):
+        """Texto da CD do teste de resistencia de uma granada (jogada por um personagem):
+        8 + proficiencia + Inteligencia ou Destreza de quem a joga. As bombas de barril sao
+        catapultadas (arma de cerco), entao nao usam a CD pessoal de quem arremessa."""
+        if self.base_type != "granada":
+            return None
+        return "CD = 8 + proficiencia + Inteligencia ou Destreza de quem a joga"
+
     def enchant_summary(self):
         """Linhas legiveis dos 3 slots do encantamento + flavor, p/ o inventario.
 
@@ -262,8 +287,12 @@ class Item(db.Model):
         from app.services import enchant_data
         lines = []
         if d.get("bonus"):
-            blabel = "acerto e dano" if self.base_type == "arma" else "CA"
+            blabel = "acerto e dano" if self.base_type in ("arma", "municao", "flecha") else "CA"
             lines.append(f"+{d['bonus']} de {blabel}")
+        if d.get("slayer"):
+            n = d.get("slayer_dice") or 1
+            lines.append(f"Matadora de {d['slayer']}: +{n}d6 do dano da arma "
+                         f"so ao acertar {d['slayer']}")
         dkey = d.get("defensive")
         if dkey:
             df = enchant_data.defensive_for(dkey)

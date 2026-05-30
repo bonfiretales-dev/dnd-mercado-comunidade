@@ -13,7 +13,7 @@ ou automaticamente no final de `python -m seed`.
 from app import create_app
 from app.extensions import db
 from app.models import BaseTemplate
-from seed.parse_weapons import parse_weapons
+from seed.parse_weapons import parse_weapons, parse_firearms
 
 SOURCE = "D&D 5.5 2024"
 
@@ -67,6 +67,35 @@ CLOTH_BASES = [
     ("tabardo", "Tabardo",         "m", "Peitoral"),
     ("carta",   "Carta",           "f", "Foco"),
     ("simbolo", "Simbolo Sagrado", "m", "Foco"),
+]
+# Simbolo Sagrado e COMPARTILHADO com o Joalheiro (bordado/tecido vs joia/metal).
+JEWELRY_SHARED = {"simbolo"}
+
+# Joias e focos do Joalheiro (kinds NOVOS). (kind, nome, genero, slot)
+JEWELRY_BASES = [
+    ("cajado",   "Cajado",   "m", "Empunhadura"),
+    ("varinha",  "Varinha",  "f", "Empunhadura"),
+    ("colar",    "Colar",    "m", "Pescoco"),
+    ("broche",   "Broche",   "m", "Peitoral"),
+    ("brinco",   "Brinco",   "m", "Orelhas"),
+    ("lente",    "Lente",    "f", "Rosto"),
+    ("oculos",   "Oculos",   "m", "Rosto"),
+    ("tiara",    "Tiara",    "f", "Cabeca"),
+    ("anel",     "Anel",     "m", "Dedo"),
+    ("corrente", "Corrente", "f", "Pescoco"),
+]
+
+# Consumiveis do Inventor (kinds NOVOS). (kind, nome, genero, descricao de area em 'properties')
+CONSUMABLE_BASES = [
+    ("bomba",   "Bomba de Barril", "f", "Catapultada; explode em raio de 20 pes. Dano 3d6 no T1 "
+                                        "(+1d6 por tier); o tipo (Fogo padrao) e escolhido na forja "
+                                        "entre os elementos dos materiais."),
+    ("municao", "Municao",         "f", "Cartuchos para armas de fogo (40 por forja: 2 sets de 20)."),
+    ("granada", "Granada",         "f", "Jogada com acao magica completa; dano em area de 5 pes de "
+                                        "raio (10 pes de diametro, 4 quadrados). Dano 3d6 no T1 "
+                                        "(+1d6 por tier); o tipo (Fogo padrao) e escolhido na forja "
+                                        "entre os elementos dos materiais. CD do teste de resistencia "
+                                        "= 8 + proficiencia + Inteligencia ou Destreza de quem a joga."),
 ]
 
 
@@ -137,13 +166,118 @@ def _add_cloth_bases(existing):
     for kind, name, gender, slot in CLOTH_BASES:
         if name in existing:
             continue
+        ck = "alfaiate,joalheiro" if kind in JEWELRY_SHARED else "alfaiate"
         db.session.add(BaseTemplate(
-            kind=kind, slot=slot, craft_key="alfaiate",
+            kind=kind, slot=slot, craft_key=ck,
             name=name, name_clean=name, gender=gender, category="vestivel",
             armor_class="", properties="", masteries="", price="", source="Alfaiate",
         ))
         existing.add(name)
         n += 1
+    return n
+
+
+def _add_jewelry_bases(existing):
+    """Joias e focos do Joalheiro — kinds NOVOS (cajado/varinha/colar/broche/brinco/lente/
+    oculos/tiara/anel/corrente). Slot de corpo so de classificacao/filtro.
+    Oculos e COMPARTILHADO com o Inventor (joalheiro,inventor)."""
+    n = 0
+    for kind, name, gender, slot in JEWELRY_BASES:
+        if name in existing:
+            continue
+        ck = "joalheiro,inventor" if kind == "oculos" else "joalheiro"
+        db.session.add(BaseTemplate(
+            kind=kind, slot=slot, craft_key=ck,
+            name=name, name_clean=name, gender=gender, category="joia",
+            armor_class="", properties="", masteries="", price="", source="Joalheiro",
+        ))
+        existing.add(name)
+        n += 1
+    return n
+
+
+def _add_firearm_bases(existing):
+    """Armas de fogo (firearms) do Inventor — secao excluida do Ferreiro. kind=arma,
+    category=firearm, craft_key=inventor."""
+    n = 0
+    for w in parse_firearms():
+        if w["name"] in existing:
+            continue
+        db.session.add(BaseTemplate(
+            kind="arma", slot="Empunhadura", craft_key="inventor",
+            name=w["name"], name_clean=w["name_clean"], gender=w["gender"],
+            category=w["category"], damage=w["damage"], damage_type=w["damage_type"],
+            properties=w["properties"], masteries=w["masteries"],
+            price=w["price"], source=w["source"],
+        ))
+        existing.add(w["name"])
+        n += 1
+    return n
+
+
+def _add_consumable_bases(existing):
+    """Consumiveis do Inventor — kinds NOVOS (bomba/municao/granada). A descricao de area vai em
+    `properties`. craft_key=inventor, category=consumivel, sem slot de corpo. O TIPO de dano de
+    bomba/granada nao fica na base: e escolhido na forja (entre os elementos dos materiais, ou Fogo)."""
+    n = 0
+    for kind, name, gender, props in CONSUMABLE_BASES:
+        if name in existing:
+            continue
+        db.session.add(BaseTemplate(
+            kind=kind, slot="", craft_key="inventor",
+            name=name, name_clean=name, gender=gender, category="consumivel",
+            armor_class="", properties=props, masteries="", price="", source="Inventor",
+        ))
+        existing.add(name)
+        n += 1
+    return n
+
+
+def _add_druidic_base(existing):
+    """Simbolo Druidico do Escultor (kind NOVO 'druidico')."""
+    if "Simbolo Druidico" in existing:
+        return 0
+    db.session.add(BaseTemplate(
+        kind="druidico", slot="Foco", craft_key="escultor",
+        name="Simbolo Druidico", name_clean="Simbolo Druidico", gender="m",
+        category="foco", armor_class="", properties="", masteries="", price="", source="Escultor",
+    ))
+    existing.add("Simbolo Druidico")
+    return 1
+
+
+def _add_arrow_base(existing):
+    """Flecha do Escultor — consumivel IGUAL a municao: lote de 40 por forja (2 sets de 20), sem
+    dano de area proprio (o dano vem do arco). kind 'flecha', craft_key=escultor, category=consumivel."""
+    if "Flecha" in existing:
+        return 0
+    db.session.add(BaseTemplate(
+        kind="flecha", slot="", craft_key="escultor",
+        name="Flecha", name_clean="Flecha", gender="f", category="consumivel",
+        armor_class="", properties="Flechas para arcos (40 por forja: 2 sets de 20).",
+        masteries="", price="", source="Escultor",
+    ))
+    existing.add("Flecha")
+    return 1
+
+
+def _tag_escultor():
+    """Adiciona 'escultor' ao craft_key das bases que o Escultor TAMBEM faz: armas contusivas
+    (Conc) + arcos/bestas/dardo, armaduras leve/media, escudo, cajado e varinha (compartilhados)."""
+    n = 0
+    for b in BaseTemplate.query.all():
+        hit = (
+            (b.kind == "arma" and (b.damage_type == "Conc"
+                                   or b.name.startswith(("Arco", "Besta")) or b.name == "Dardo"))
+            or (b.kind == "armadura" and b.category in ("leve", "media"))
+            or b.kind in ("escudo", "cajado", "varinha")
+        )
+        if hit:
+            keys = [k for k in (b.craft_key or "").split(",") if k]
+            if "escultor" not in keys:
+                keys.append("escultor")
+                b.craft_key = ",".join(keys)
+                n += 1
     return n
 
 
@@ -155,6 +289,12 @@ def run(verbose=True):
         n_armors = _add_armor_bases(existing)
         n_wear = _add_leather_wearables(existing)
         n_cloth = _add_cloth_bases(existing)
+        n_jewel = _add_jewelry_bases(existing)
+        n_druid = _add_druidic_base(existing)
+        n_arrow = _add_arrow_base(existing)
+        n_fire = _add_firearm_bases(existing)
+        n_consum = _add_consumable_bases(existing)
+        n_escultor = _tag_escultor()   # compartilha bases existentes com o Escultor (craft_key)
         db.session.commit()
         if verbose:
             total = BaseTemplate.query.count()
@@ -163,8 +303,14 @@ def run(verbose=True):
             print(f"  armaduras/escudo : {n_armors}")
             print(f"  vestiveis couro  : {n_wear}")
             print(f"  bases de tecido  : {n_cloth}")
+            print(f"  joias/focos      : {n_jewel}")
+            print(f"  simbolo druidico : {n_druid}")
+            print(f"  flecha (escultor): {n_arrow}")
+            print(f"  firearms (inventor): {n_fire}")
+            print(f"  consumiveis (inventor): {n_consum}")
+            print(f"  bases compart. escultor (tag): {n_escultor}")
             print(f"  total no catalogo: {total}")
-    return n_weapons + n_armors + n_wear + n_cloth
+    return n_weapons + n_armors + n_wear + n_cloth + n_jewel + n_druid + n_arrow + n_fire + n_consum
 
 
 if __name__ == "__main__":

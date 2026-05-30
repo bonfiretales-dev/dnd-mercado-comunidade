@@ -27,7 +27,7 @@ TEST_USERS = [
 # = a "regra dos 20" de uma arma tier 1).
 FROST = {
     "login": "frost", "password": "senha123", "char_name": "Frost",
-    "level": 20, "professions": ["minerador", "ferreiro", "coureiro", "alfaiate", "encantador"],
+    "level": 20, "professions": ["minerador", "ferreiro", "coureiro", "alfaiate", "joalheiro", "escultor", "inventor", "encantador"],
     # (role, tier, quantidade, material preferido)  -> 8/6/6 = 20 itens
     "loadout": [
         ("neutro",     1, 8, "Ferro"),

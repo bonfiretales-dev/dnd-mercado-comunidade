@@ -38,7 +38,10 @@ MATERIAL_ADJECTIVE = {
 # Kinds com nome SIMPLES (sem adjetivo de material) — vestiveis do Coureiro. O elemento/
 # material aparece no inventario (made_of + tag); o nome do item fica curto: "Luvas", "Mascara".
 SIMPLE_NAME_KINDS = {"mascara", "chapeu", "luvas", "botas", "cinto", "bracadeira",
-                     "capa", "asas", "manto", "roupa", "tabardo", "carta", "simbolo"}
+                     "capa", "asas", "manto", "roupa", "tabardo", "carta", "simbolo",
+                     "cajado", "varinha", "colar", "broche", "brinco", "lente",
+                     "oculos", "tiara", "anel", "corrente", "druidico",
+                     "bomba", "municao", "granada", "flecha"}
 
 
 def _agree(adjective, gender):

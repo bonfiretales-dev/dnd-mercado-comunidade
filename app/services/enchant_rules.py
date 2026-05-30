@@ -34,6 +34,10 @@ ENCHANT_COST = {  # aba "Encantadores" do Crafting.xlsx; T6 EXTRAPOLADO
     1: (80, 1000), 2: (260, 2000), 3: (670, 4000),
     4: (2170, 9000), 5: (2960, 12000), 6: (3500, 16000),
 }
+# Lucro do encanto por tier (Valor de venda - Materiais - Insumos da aba Encantadores). Igual ao
+# lucro do forjado e da municao -> regra de 3 1:1: o encanto de municao/flecha SOMA este lucro ao
+# lote base (em vez de substituir pelo valor de uma arma). lote +N = base + insumos + lucro.
+ENCHANT_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000, 6: 1200}
 
 RARITY_NAME = {
     1: "Comum", 2: "Incomum", 3: "Raro Menor", 4: "Raro Maior",
@@ -41,7 +45,10 @@ RARITY_NAME = {
 }
 
 WEARABLE_KINDS = ("armadura", "escudo")
+AMMO_KINDS = ("municao", "flecha")   # municao/flecha: encanto SO de bonus de arma (+1/+2/+3), em lote
 SPELL_CIRCLE = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5}  # tier -> maior circulo (0 = truque)
+# bonus de municao por tier (aba "Encantamento", secao Municao): +1@T1, +2@T3, +3@T5 (cumulativo)
+AMMO_MAX_BONUS = {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}
 
 
 def enchant_cost(tier):
@@ -106,6 +113,11 @@ def allowed(kind, tier):
     (cada opcao ja embute o elemento); aqui so vem os limites numericos/booleanos."""
     t = max(1, min(6, tier or 1))
     spell_circle = SPELL_CIRCLE[t]
+    if kind in AMMO_KINDS:
+        # municao/flecha: so o bonus de arma (lote). Sem dados/magia (a municao nao tem elemento);
+        # sem teto de pontos (o cap de bonus por tier ja e a trava).
+        return {"max_bonus": AMMO_MAX_BONUS[t], "max_dice": 0, "resist": False,
+                "spell": False, "max_circle": -1, "defensives": []}
     if kind == "arma":
         dice = {1: 0, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}[t]
         return {"max_bonus": {1: 0, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}[t],
@@ -171,9 +183,10 @@ def validate(choices, kind, tier, attunement, elements):
             errs.append("Esse elemento nao concede magia.")
         elif circle > a["max_circle"]:
             errs.append(f"Circulo de magia acima do permitido (max {a['max_circle']}).")
-    pts = points_of(choices, kind)
-    cap = ceiling(tier, attunement)
-    if pts > cap:
-        errs.append(f"Pontos {pts} acima do teto {cap}"
-                    + (" (com atunamento)" if attunement else "") + ".")
+    if kind not in AMMO_KINDS:   # municao/flecha nao usam teto de pontos (so o cap de bonus)
+        pts = points_of(choices, kind)
+        cap = ceiling(tier, attunement)
+        if pts > cap:
+            errs.append(f"Pontos {pts} acima do teto {cap}"
+                        + (" (com atunamento)" if attunement else "") + ".")
     return errs

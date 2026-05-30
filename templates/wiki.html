@@ -122,6 +122,25 @@
         {% endfor %}
       </tbody>
     </table>
+
+    <h3 style="margin-top:20px;">Municao "Matadora de" <span class="muted">(slot 2 de municao/flecha)</span></h3>
+    <p class="muted">O <strong>elemento do material</strong> da municao libera o(s) tipo(s) de criatura
+      que o lote pode "matar". O encanto concede <strong>+1d6 / +2d6 / +3d6 do DANO DA ARMA</strong>
+      (por tier: 1@T1&ndash;2, 2@T3&ndash;4, 3@T5&ndash;6), <strong>so</strong> ao acertar aquele tipo &mdash;
+      o dano base continua o da arma. Tanto a <strong>municao</strong> (Inventor) quanto a
+      <strong>flecha</strong> (Escultor) alcancam os 14 tipos: basta forjar com o material do
+      elemento certo (Veneno vem do Cacador ou da madeira peconhenta do Lenhador).</p>
+    <table>
+      <thead><tr><th>Elemento do material</th><th>Mata os tipos de criatura</th></tr></thead>
+      <tbody>
+        {% for s in slayers %}
+        <tr>
+          <td><span class="elem-tag">{{ s.element }}</span></td>
+          <td>{% for t in s.types %}<span class="chip">{{ t }}</span> {% endfor %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
   </div>
 </section>
 {% endblock %}

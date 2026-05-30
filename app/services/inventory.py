@@ -78,5 +78,5 @@ def list_inventory(character_id):
         "raw": raw,
         "manufaturados": [it for it in visible if it.status == "cru"],
         "encantados": [it for it in visible if it.status == "encantado"],
-        "consumiveis": [],
+        "consumiveis": [it for it in visible if it.status == "consumivel"],
     }

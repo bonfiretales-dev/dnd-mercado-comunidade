@@ -47,6 +47,35 @@ def slot2_special_for(element):
     """Efeito especial de slot 2 do elemento (ex.: Energia -> Evasao de Magia), ou None."""
     return SLOT2_SPECIAL.get(element)
 
+
+# "Matadora de [tipo]" para municao/flecha: o MATERIAL elemental da municao libera o tipo de
+# criatura, e o encanto da +1d6 do elemento SO contra aquele tipo (dano base = o da arma). Mapa
+# tipo_de_criatura -> elemento, distribuido tematicamente (humanoide=psiquico, gosma=gelo,
+# planta=fogo fixos pelo usuario; demais por afinidade D&D).
+CREATURE_SLAYER = {
+    "Aberracao":      "Psiquico",
+    "Humanoide":      "Psiquico",
+    "Gosma":          "Gelo",
+    "Fada":           "Gelo",
+    "Planta":         "Fogo",
+    "Morto-vivo":     "Radiante",
+    "Demonio":        "Radiante",
+    "Celestial":      "Necrotico",
+    "Besta":          "Veneno",
+    "Constructo":     "Eletrico",
+    "Gigante":        "Trovao",
+    "Monstruosidade": "Acido",
+    "Dragao":         "Energia",
+    "Elemental":      "Energia",
+}
+
+
+def slayers_for_elements(elements):
+    """Tipos de criatura que uma municao com esses elementos de material pode 'matar'.
+    Devolve [(tipo, elemento), ...] ordenado por tipo, p/ as opcoes do encanto de municao."""
+    els = set(elements or [])
+    return sorted((t, e) for t, e in CREATURE_SLAYER.items() if e in els)
+
 # frase sensorial por elemento, p/ o flavor narrativo da aparencia do item.
 SENSORY_FLAVOR = {
     "Eletrico":  "crepita com arcos azuis e arrepia o ar ao redor",

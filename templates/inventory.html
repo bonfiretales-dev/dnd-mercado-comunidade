@@ -124,6 +124,32 @@
   {% endif %}
 
   <h2>Consumiveis</h2>
-  <p class="muted">Em breve &mdash; aguardando profissoes de consumivel (Alquimista/Herbalista).</p>
+  {% if inv.consumiveis %}
+    <table>
+      <thead>
+        <tr><th>Item</th><th>Qtd</th><th>Tier</th><th>Dano</th><th>Efeito / Area</th><th>Vender</th></tr>
+      </thead>
+      <tbody>
+        {% for it in inv.consumiveis %}
+        <tr>
+          <td><strong>{{ it.name_generated }}</strong>{% if it.enchant_level %} <span class="chip">+{{ it.enchant_level }}</span>{% endif %}</td>
+          <td>{{ it.quantity or 1 }}</td>
+          <td>{{ it.tier or '&mdash;'|safe }}</td>
+          <td>{% set dmg = it.consumable_damage() %}{% if dmg %}<strong>{{ dmg }}</strong>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td class="muted">{{ (it.base_template.properties if it.base_template else '') or '&mdash;'|safe }}</td>
+          <td>
+            <form method="post" action="{{ url_for('inventory.vender') }}">
+              <input type="hidden" name="listing_type" value="item">
+              <input type="hidden" name="ref_id" value="{{ it.id }}">
+              <button class="btn btn-sm">Vender ({{ it.gold_value }})</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    <p class="muted">Nenhum consumivel. O Inventor forja bombas, municao e granadas.</p>
+  {% endif %}
 </section>
 {% endblock %}

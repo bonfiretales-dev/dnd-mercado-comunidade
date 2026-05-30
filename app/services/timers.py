@@ -13,7 +13,7 @@ from app.models import (
     Job, Material, Recipe, Item, BaseTemplate, CharacterInventory, Enchantment,
     Element, utcnow,
 )
-from app.services import inventory, naming, enchant_rules
+from app.services import inventory, naming, enchant_rules, enchant_data
 
 
 class JobError(Exception):
@@ -108,11 +108,25 @@ _KIND_TO_BASE_TYPE = {
     # tecidos do Alfaiate (kinds novos)
     "capa": "Capa", "asas": "Asas", "manto": "Manto", "roupa": "Roupa",
     "tabardo": "Tabardo", "carta": "Carta", "simbolo": "Simbolo",
+    # joias e focos do Joalheiro (kinds novos)
+    "cajado": "Cajado", "varinha": "Varinha", "colar": "Colar", "broche": "Broche",
+    "brinco": "Brinco", "lente": "Lente", "oculos": "Oculos", "tiara": "Tiara",
+    "anel": "Anel", "corrente": "Corrente",
+    # foco do Escultor (kind novo)
+    "druidico": "Druidico",
+    # consumiveis do Inventor (kinds novos)
+    "bomba": "Bomba", "municao": "Municao", "granada": "Granada",
+    # consumivel do Escultor (flecha) — igual a municao (lote, sem dano de area proprio)
+    "flecha": "Flecha",
 }
 
-# Fontes que um artesao NAO pode usar (denylist por profissao). O Alfaiate costura tecido/
-# couro/organico — nao trabalha metal/minerio do Minerador.
-FORBIDDEN_SOURCES = {"alfaiate": {"minerador"}}
+# Kinds CONSUMIVEIS (Inventor): o item forjado fica status='consumivel' e em lote (Item.quantity).
+CONSUMABLE_KINDS = {"bomba", "municao", "granada", "flecha"}
+
+# Fontes que um artesao NAO pode usar (denylist por profissao): Alfaiate (tecido/couro) e
+# Escultor (madeira/osso) nao usam Minerador; Inventor (polvora/mecanismo) nao usa Cacador.
+# Joalheiro usa tudo.
+FORBIDDEN_SOURCES = {"alfaiate": {"minerador"}, "escultor": {"minerador"}, "inventor": {"cacador"}}
 
 
 def _find_forge_recipe(base_type, tier, family="Neutra", profession_id=None):
@@ -155,7 +169,7 @@ def _pick_chosen(character_id, role, material_id, tier, needed,
     if forbidden_sources and mat.source_profession in forbidden_sources:
         raise JobError(
             f"'{mat.name}' vem do {(mat.source_profession or '?').title()}, fonte que esta "
-            f"profissao nao utiliza (ex.: o Alfaiate nao trabalha metal do Minerador).")
+            f"profissao nao utiliza (cada artesao trabalha so com as suas cadeias de material).")
     if mat.tier != tier:
         raise JobError(f"'{mat.name}' e tier {mat.tier}, mas a forja e tier {tier}.")
     have = inventory.get_quantity(character_id, mat.id)
@@ -166,8 +180,25 @@ def _pick_chosen(character_id, role, material_id, tier, needed,
     return mat
 
 
+def _pick_damage_element(kind, damage_element, neutral, specific, reagent):
+    """Tipo de dano de bomba/granada escolhido pelo jogador na forja.
+
+    So bomba/granada causam dano de area; municao e insumo da arma (devolve None). O tipo
+    escolhido tem de ser 'Fogo' OU o elemento de UM dos 3 materiais escolhidos — senao cai
+    para Fogo (padrao). Devolve o element_id correspondente (Fogo por padrao)."""
+    if kind not in ("bomba", "granada"):
+        return None
+    allowed = {"Fogo"}
+    for mat in (neutral, specific, reagent):
+        if mat and mat.element and (mat.element.name or "").lower() != "normal":
+            allowed.add(mat.element.name)
+    chosen = damage_element if damage_element in allowed else "Fogo"
+    el = Element.query.filter_by(name=chosen).first()
+    return el.id if el else None
+
+
 def start_forge(character, base_template, tier, profession,
-                neutral_id=None, specific_id=None, reagent_id=None):
+                neutral_id=None, specific_id=None, reagent_id=None, damage_element=None):
     """Inicia a forja de uma base com os materiais ESCOLHIDOS pelo jogador.
 
     Consome a contagem cheia (8/6/6 arma, 10/5/5 armadura, 9/6/5 escudo) de cada
@@ -207,7 +238,14 @@ def start_forge(character, base_template, tier, profession,
     specific_mat = chosen.get("especifico", (None,))[0]
     reagent_mat = chosen.get("reagente", (None,))[0]
     result_name = naming.build_item_name(base_template, neutral_mat, specific_mat)
-    element_id = naming.forge_element_id(neutral_mat, specific_mat, reagent_mat)
+    if base_template.kind in CONSUMABLE_KINDS:
+        # bomba/granada: o JOGADOR escolhe o tipo de dano entre os elementos dos materiais
+        # escolhidos (ou Fogo padrao). Municao nao tem dano de area -> fica Normal/None.
+        element_id = _pick_damage_element(base_template.kind, damage_element,
+                                          neutral_mat, specific_mat, reagent_mat)
+    else:
+        element_id = naming.forge_element_id(neutral_mat, specific_mat, reagent_mat)
+    out_qty = recipe.output_quantity or 1   # consumiveis saem em lote (municao=20)
 
     seconds = Config.stage_seconds()
     now = utcnow()
@@ -218,13 +256,14 @@ def start_forge(character, base_template, tier, profession,
             "base_template_id": base_template.id, "tier": tier,
             "family": recipe.family, "result_name": result_name,
             "sale_value": recipe.sale_value or 0,
-            "element_id": element_id,
+            "element_id": element_id, "quantity": out_qty,
             "neutral_material_id": neutral_mat.id if neutral_mat else None,
             "specific_material_id": specific_mat.id if specific_mat else None,
             "reagent_material_id": reagent_mat.id if reagent_mat else None,
             "consume": consume,
         }),
-        label=f"Forjando {result_name} (tier {tier})",
+        label=(f"Forjando {out_qty}x {result_name} (tier {tier})" if out_qty > 1
+               else f"Forjando {result_name} (tier {tier})"),
         started_at=now, ends_at=now + timedelta(seconds=seconds),
         status="ativo", debug=Config.DEBUG_TIMER,
     )
@@ -236,6 +275,8 @@ def start_forge(character, base_template, tier, profession,
 def _complete_forge(job):
     data = json.loads(job.inputs_json or "{}")
     base = db.session.get(BaseTemplate, data.get("base_template_id"))
+    kind = base.kind if base else None
+    is_consumable = kind in CONSUMABLE_KINDS
     item = Item(
         owner_character_id=job.character_id,
         name_generated=data.get("result_name") or (base.name if base else "Item forjado"),
@@ -247,13 +288,17 @@ def _complete_forge(job):
         specific_material_id=data.get("specific_material_id"),
         reagent_material_id=data.get("reagent_material_id"),
         gold_value=data.get("sale_value", 0),
-        status="cru", crafted_by=job.character_id,
+        quantity=data.get("quantity", 1),
+        status="consumivel" if is_consumable else "cru", crafted_by=job.character_id,
     )
     db.session.add(item)
     db.session.flush()
     job.status = "concluido"
     job.output_ref = item.id
-    return f"Forja concluida: {item.name_generated} esta no seu inventario (Manufaturados)."
+    section = "Consumiveis" if is_consumable else "Manufaturados"
+    qty = item.quantity or 1
+    tag = f"{qty}x {item.name_generated}" if qty > 1 else item.name_generated
+    return f"Forja concluida: {tag} esta no seu inventario ({section})."
 
 
 # ------------------------------- ENCANTAR ------------------------------- #
@@ -292,9 +337,15 @@ def start_enchant(character, item, choices, attunement, profession):
     _ensure_idle(character.id)
     if item is None or item.owner_character_id != character.id:
         raise JobError("Esse item nao e seu.")
-    if item.status != "cru":
-        raise JobError("So da para encantar um item cru (forjado e ainda nao encantado).")
     kind = item.base_type or "arma"
+    is_ammo = kind in enchant_rules.AMMO_KINDS
+    if is_ammo:   # municao/flecha: encanta o LOTE (consumivel) que ainda nao tem encanto
+        if item.status != "consumivel" or item.enchant_json:
+            raise JobError("So da para encantar um lote de municao/flecha ainda sem encanto.")
+        if (item.quantity or 0) < 40:
+            raise JobError("Encanta no minimo 40 por vez (o lote de uma forja).")
+    elif item.status != "cru":
+        raise JobError("So da para encantar um item cru (forjado e ainda nao encantado).")
     tier = item.tier or 1
     elements = _item_elements(item)
 
@@ -302,7 +353,24 @@ def start_enchant(character, item, choices, attunement, profession):
     if errs:
         raise JobError(errs[0])
 
+    # municao/flecha: "Matadora de <tipo>" -> +1d6 do elemento do tipo, SO contra aquele tipo
+    # (dano base = o da arma). O tipo so libera se a municao tem material desse elemento.
+    slayer = (choices.get("slayer") or "").strip() if is_ammo else ""
+    slayer_el = enchant_data.CREATURE_SLAYER.get(slayer) if slayer else None
+    if slayer and (not slayer_el or slayer_el not in elements):
+        raise JobError(f"'Matadora de {slayer}' exige a municao forjada com material de "
+                       f"{slayer_el or '?'}.")
+    if is_ammo and not enchant_rules.parse_slot1(choices.get("slot1"))[0] and not slayer:
+        raise JobError("Escolha um bonus (+1/+2/+3) ou uma 'Matadora de ...' para a municao.")
+    # dados da matadora: +1d6/+2d6/+3d6 por tier (mesma progressao do +1/+2/+3), do DANO DA ARMA
+    slayer_dice = enchant_rules.AMMO_MAX_BONUS[max(1, min(6, tier or 1))] if slayer else 0
+
     insumos, sale_value = enchant_rules.enchant_cost(tier)
+    if is_ammo:
+        # municao/flecha: VENDA padrao (igual arma); a diferenca do valor do lote (vs arma crua)
+        # sai do INSUMO -> mesmo custo total e mesmo lucro do encanto de arma (regra de 3).
+        tt = max(1, min(6, tier or 1))
+        insumos = max(0, sale_value - enchant_rules.ENCHANT_PROFIT[tt] - (item.gold_value or 0))
     if character.gold < insumos:
         raise JobError(f"Gold insuficiente: encantar custa {insumos}, voce tem {character.gold}.")
     character.gold -= insumos
@@ -310,18 +378,22 @@ def start_enchant(character, item, choices, attunement, profession):
     bonus, defensive = enchant_rules.parse_slot1(choices.get("slot1"))
     s2 = enchant_rules.parse_slot2(choices.get("slot2"))
     spell_el, spell_circle = enchant_rules.parse_spell(choices.get("spell"))
-    # elemento 'principal' p/ o adjetivo do nome: magia > resistencia > dano > 1o do array
-    name_element = (spell_el or s2["resist_element"] or s2["dice_element"]
-                    or (elements[0] if elements else None))
+    # elemento 'principal' p/ o adjetivo do nome: magia > resistencia > dano > 1o do array.
+    # Municao/flecha nao ganham adjetivo elemental (o tipo vem da "Matadora de", nao de um encanto).
+    name_element = None if is_ammo else (spell_el or s2["resist_element"] or s2["dice_element"]
+                                         or (elements[0] if elements else None))
     norm = {
         "bonus": bonus, "defensive": defensive,
         "dice": s2["dice"], "dice_element": s2["dice_element"],
         "resist": s2["resist"], "resist_element": s2["resist_element"],
         "evasion": s2["evasion"],
         "spell_element": spell_el, "spell_circle": spell_circle,
+        "slayer": slayer or None, "slayer_element": slayer_el, "slayer_dice": slayer_dice,
         "elements": elements,
     }
     result_name, ench_id, name_el_id = _enchant_name(item, bonus, name_element)
+    if slayer:
+        result_name = f"{result_name} Matadora de {slayer}"
     flavor = naming.enchant_flavor(norm)
     points = enchant_rules.points_of(choices, kind)
 
@@ -346,11 +418,13 @@ def start_enchant(character, item, choices, attunement, profession):
 def _complete_enchant(job):
     data = json.loads(job.inputs_json or "{}")
     item = db.session.get(Item, data.get("item_id"))
-    if item is None or item.status != "cru" or item.owner_character_id != job.character_id:
+    is_ammo = item is not None and item.base_type in enchant_rules.AMMO_KINDS
+    expected = "consumivel" if is_ammo else "cru"
+    if item is None or item.status != expected or item.owner_character_id != job.character_id:
         job.status = "concluido"
         return "Encantamento cancelado: o item nao esta mais disponivel."
     c = data.get("choices", {})
-    item.status = "encantado"
+    item.status = "consumivel" if is_ammo else "encantado"   # municao/flecha continuam consumivel (lote)
     item.enchantment_id = data.get("enchantment_id")
     if data.get("name_element_id"):
         item.element_id = data.get("name_element_id")   # elemento 'principal' p/ o adjetivo
@@ -364,6 +438,8 @@ def _complete_enchant(job):
         "resist": bool(c.get("resist")), "resist_element": c.get("resist_element"),
         "evasion": bool(c.get("evasion")),
         "spell_element": c.get("spell_element"), "spell_circle": c.get("spell_circle"),
+        "slayer": c.get("slayer"), "slayer_element": c.get("slayer_element"),
+        "slayer_dice": int(c.get("slayer_dice") or 0),
         "elements": c.get("elements", []),
         "attunement": bool(data.get("attunement")),
         "points": data.get("points", 0),
@@ -371,7 +447,8 @@ def _complete_enchant(job):
     })
     job.status = "concluido"
     job.output_ref = item.id
-    return f"Encantamento concluido: {item.name_generated} esta no seu inventario (Encantados)."
+    secao = "Consumiveis" if is_ammo else "Encantados"
+    return f"Encantamento concluido: {item.name_generated} esta no seu inventario ({secao})."
 
 
 _DISPATCH = {

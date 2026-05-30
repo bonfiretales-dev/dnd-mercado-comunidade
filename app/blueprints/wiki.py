@@ -58,6 +58,14 @@ def index():
     defensive = [{"tier": t, "name": d[0], "desc": d[1]}
                  for t in (1, 2, 3) for d in (enchant_data.defensive_for(t),) if d]
 
+    # municao/flecha "Matadora de": elemento do material -> tipos de criatura que o lote mata
+    # (+1d6/+2d6/+3d6 do DANO DA ARMA, so contra aquele tipo). Inverte CREATURE_SLAYER (tipo->elem).
+    by_element = {}
+    for tipo, el in enchant_data.CREATURE_SLAYER.items():
+        by_element.setdefault(el, []).append(tipo)
+    slayers = sorted(({"element": el, "types": sorted(ts)} for el, ts in by_element.items()),
+                     key=lambda x: x["element"])
+
     return render_template(
         "wiki.html",
         materials=materials,
@@ -66,5 +74,6 @@ def index():
         enchantments=enchantments,
         element_spells=element_spells,
         defensive=defensive,
+        slayers=slayers,
         tiers=[1, 2, 3, 4, 5, 6],
     )

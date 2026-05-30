@@ -141,6 +141,15 @@ def seed_professions():
         ("alfaiate", "Alfaiate", "artesao", "Carisma",
          "Costura capas, asas, mantos, roupas, tabardos, chapeus, luvas, mascaras, cartas e simbolos "
          "sagrados. Usa materiais de QUALQUER trabalho (sem cadeia fixa)."),
+        ("joalheiro", "Joalheiro", "artesao", "Inteligencia",
+         "Lapida joias e focos: cajados, varinhas, colares, simbolos sagrados, broches, brincos, "
+         "lentes, oculos, tiaras, aneis e correntes. Usa materiais de QUALQUER trabalho."),
+        ("escultor", "Escultor", "artesao", "Sabedoria",
+         "Entalha madeira e osso: armas contusivas, arcos, bestas, dardos, armaduras leves/medias, "
+         "escudos, cajados, varinhas e simbolos druidicos. NAO usa metal do Minerador."),
+        ("inventor", "Inventor", "artesao", "Inteligencia",
+         "Engenhoca polvora e mecanismos: armas de fogo, oculos, e consumiveis (bombas, municao "
+         "para firearms e granadas). NAO usa materiais do Cacador."),
         ("alquimista", "Alquimista", "artesao", "Inteligencia",
          "Refina insumos: ligas, oleos, resinas e reagentes de forja."),
         ("encantador", "Encantador", "encantamento", "Inteligencia",
@@ -213,6 +222,30 @@ def seed_materials_from_sheet(elements):
     return by_name
 
 
+# Descricoes TEMATICAS (essencia sensorial por elemento) + substantivo por fonte, p/ os materiais
+# gerados (orfaos de receita e gapfill do Inventor) no lugar do generico "Insumo <papel> ...".
+_DESC_ESSENCE = {
+    "Fogo":      "guarda um calor de forja e solta fagulhas ao quebrar",
+    "Gelo":      "exala um halito gelido e se cobre de geada perene",
+    "Acido":     "rezuma um humor corrosivo que assovia sobre o metal",
+    "Eletrico":  "retem estatica e solta arcos azuis ao menor atrito",
+    "Veneno":    "concentra uma peconha que castiga quem a manuseia mal",
+    "Necrotico": "carrega uma podridao fria que repele a cura",
+    "Radiante":  "reluz com uma luz presa, como brasa de sol",
+    "Psiquico":  "vibra com sussurros que so a mente escuta",
+    "Trovao":    "ressoa e estala com um estrondo contido",
+    "Energia":   "pulsa com energia arcana crua, leve ao toque",
+}
+_SOURCE_NOUN = {"minerador": "Minerio", "lenhador": "Madeira", "herbalista": "Erva",
+                "cacador": "Espolio", "alquimista": "Mistura"}
+
+
+def _thematic_desc(noun, element):
+    """'<substantivo> que <essencia do elemento>.'; Normal -> material bruto sem afinidade."""
+    ess = _DESC_ESSENCE.get(element)
+    return f"{noun} que {ess}." if ess else f"{noun} sem afinidade elemental, base de receita."
+
+
 def _get_or_create_material(by_name, elements, name, role, tier, family, source=None):
     """Garante que um material citado numa receita exista; cria se faltar.
 
@@ -235,7 +268,7 @@ def _get_or_create_material(by_name, elements, name, role, tier, family, source=
     m = Material(
         name=name, rarity=rarity, tier=tier, role=role,
         element_id=elements[elem_name].id, affinity_raw=affinity,
-        source_profession=source, description=f"Insumo {role} ({family}) tier {tier}.",
+        source_profession=source, description=_thematic_desc(_SOURCE_NOUN.get(source, "Material"), elem_name),
         sell_price=sell, buy_price=buy,
     )
     db.session.add(m)
@@ -365,28 +398,87 @@ def seed_coureiro_recipes(professions):
     return n
 
 
-# Alfaiate: kinds que ele costura -> base_type. Split 5/5/10 e material de QUALQUER fonte
-# (FKs de material nulos na receita => o source-block do forge nao restringe a fonte).
+# Profissoes "flexiveis": receitas com FKs de material NULOS => o forge nao fixa a fonte;
+# quem restringe e o FORBIDDEN_SOURCES por profissao (Alfaiate sem minerador; Joalheiro sem
+# cacador). Cada uma tem seu split. kind -> base_type.
 ALFAIATE_KINDS = {
     "capa": "Capa", "asas": "Asas", "manto": "Manto", "roupa": "Roupa", "tabardo": "Tabardo",
     "carta": "Carta", "simbolo": "Simbolo", "chapeu": "Chapeu", "luvas": "Luvas", "mascara": "Mascara",
 }
+JOALHEIRO_KINDS = {
+    "cajado": "Cajado", "varinha": "Varinha", "colar": "Colar", "simbolo": "Simbolo",
+    "broche": "Broche", "brinco": "Brinco", "lente": "Lente", "oculos": "Oculos",
+    "tiara": "Tiara", "anel": "Anel", "corrente": "Corrente",
+}
+# Escultor: split POR KIND (value = (base_type, (neutro, especifico, reagente))).
+ESCULTOR_KINDS = {
+    "arma": ("Arma", (8, 6, 6)), "armadura": ("Armadura", (10, 5, 5)),
+    "escudo": ("Escudo", (9, 6, 5)), "cajado": ("Cajado", (6, 6, 4)),
+    "varinha": ("Varinha", (6, 6, 4)), "druidico": ("Druidico", (6, 6, 4)),
+    "flecha": ("Flecha", (2, 2, 2), 40),   # consumivel igual a municao (40 por forja, 2 sets de 20)
+}
+# Inventor: firearms (kind=arma, so as bases craft_key=inventor) + oculos (compartilhado) +
+# consumiveis (bomba/municao/granada) com output_quantity (municao sai 20 por forja).
+INVENTOR_KINDS = {
+    "arma": ("Arma", (8, 6, 6)), "oculos": ("Oculos", (6, 6, 4)),
+    "bomba": ("Bomba", (6, 4, 4), 2),       # 1 forja faz 2 bombas
+    "municao": ("Municao", (2, 2, 2), 40),  # 1 forja faz 40 municoes (2 sets de 20)
+    "granada": ("Granada", (3, 3, 2), 2),   # 1 forja faz 2 granadas
+}
+# Economia dos CONSUMIVEIS (aba "Consumiveis" do Crafting.xlsx). Cada forja de consumivel consome
+# EXATAMENTE 10 materiais (split 4/3/3: neutro=minerador, especifico=lenhador, reagente=herbalista).
+# O custo alvo do lote vem da planilha (~476 no T1); a planilha valora o material por tier (Valor
+# por Unidade). A DIFERENCA (custo_alvo - valor dos 10 materiais) vira INSUMO de gold, e como 10
+# materiais ficam SEMPRE abaixo do alvo, o custo total bate o alvo EXATO em todos os tiers.
+# T6 extrapolado.
+#   tier:       1     2     3      4      5      6
+#   custo alvo: 476   748   952    2448   3672   5508
+#   valor/un:   17    34    68     153    204    306
+#   10 mats:    170   340   680    1530   2040   3060
+#   gold (dif): 306   408   272    918    1632   2448
+#   custo final:476   748   952    2448   3672   5508   (= alvo exato)
+# VENDA: o lote (1 Item) vale custo + LUCRO (planilha). 1 forja faz 2 bombas/granadas OU 40
+# municoes (2 sets de 20); preco de 1 bomba = venda/2 (ex.: (476+250)/2 = 363 no T1).
+#   lucro:      250   400   650    800    1000   1200
+#   venda lote: 726   1148  1602   3248   4672   6708   (/2 = bomba/granada; /40 = municao)
+CONSUMABLE_MAT_VALUE = {1: 17, 2: 34, 3: 68, 4: 153, 5: 204, 6: 306}
+CONSUMABLE_MAT_COST = {1: 476, 2: 748, 3: 952, 4: 2448, 5: 3672, 6: 5508}
+CONSUMABLE_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000, 6: 1200}
+CONSUMABLE_SPLIT = (4, 3, 3)   # exatamente 10 materiais por forja
+CONSUMABLE_KINDS_SET = {"bomba", "municao", "granada", "flecha"}
 
 
-def seed_alfaiate_recipes(professions):
-    """Receitas do Alfaiate: split 5/5/10; material de qualquer fonte (FKs nulos => sem source-block)."""
-    alf = professions["alfaiate"].id
+def _seed_flex_recipes(prof_id, kinds, split):
+    """Receitas 'flexiveis' (FKs de material nulos => fonte livre, controlada pela denylist do
+    forge). `kinds`: {kind: base_type}, {kind: (base_type, split)} ou
+    {kind: (base_type, split, output_quantity)} (consumiveis: municao=20 por forja)."""
     n = 0
-    for kind, base_type in ALFAIATE_KINDS.items():
+    for kind, val in kinds.items():
+        if isinstance(val, tuple):
+            base_type, ksplit = val[0], val[1]
+            output = val[2] if len(val) > 2 else 1
+        else:
+            base_type, ksplit, output = val, split, 1
+        nq, sq, rq = ksplit
+        is_consumable = kind in CONSUMABLE_KINDS_SET
         for tier in range(1, 7):
-            icost, sale = COUREIRO_COST[tier]
+            if is_consumable:
+                # exatamente 10 materiais por forja (4/3/3); a diferenca p/ o custo alvo vira gold
+                tnq, tsq, trq = CONSUMABLE_SPLIT
+                mcost = (tnq + tsq + trq) * CONSUMABLE_MAT_VALUE[tier]   # 10 * valor por unidade
+                icost = max(0, CONSUMABLE_MAT_COST[tier] - mcost)       # diferenca -> insumo de gold
+                sale = CONSUMABLE_MAT_COST[tier] + CONSUMABLE_PROFIT[tier]  # venda do lote = custo + lucro
+            else:
+                tnq, tsq, trq = nq, sq, rq                   # armas: regra dos 20 (8/6/6) etc.
+                mcost = 0
+                icost, sale = COUREIRO_COST[tier]
             db.session.add(Recipe(
-                profession_id=alf, base_type=base_type, base_category=kind,
+                profession_id=prof_id, base_type=base_type, base_category=kind,
                 family="Neutra", tier=tier, result_name=f"{base_type} (T{tier})",
-                element_id=None,
+                element_id=None, output_quantity=output,
                 neutral_material_id=None, specific_material_id=None, reagent_material_id=None,
-                neutral_qty=5, specific_qty=5, reagent_qty=10,
-                materials_cost=0, insumos_cost=icost, sale_value=sale,
+                neutral_qty=tnq, specific_qty=tsq, reagent_qty=trq,
+                materials_cost=mcost, insumos_cost=icost, sale_value=sale,
             ))
             n += 1
     db.session.flush()
@@ -498,6 +590,80 @@ def seed_enchantments(elements):
     return n
 
 
+# Veneno do LENHADOR (madeira/seiva venenosa): Veneno so existia no Cacador, entao o Inventor
+# (sem cacador) nao alcancava "Matadora de Besta" na municao. Estas madeiras (papel especifico,
+# usavel pela municao) fecham o 14o tipo. 1 por tier. Tematico: arvores/seivas peconhentas.
+POISON_WOODS = {  # tier -> (nome, descricao tematica do nome)
+    1: ("Hera Venenosa", "Trepadeira de oleo urticante; o cerne destila um suco que arde e envenena."),
+    2: ("Cicuta Arborea", "Madeira da cicuta: a seiva paralisa, ponta predileta de flechas furtivas."),
+    3: ("Casca de Mancenilha", "Casca da arvore-da-morte; ate a chuva que escorre dela queima a pele."),
+    4: ("Cerne do Teixo", "Lenho do teixo funebre, base de arcos mortais e de venenos lentos."),
+    5: ("Raiz da Estricnina", "Raiz amarga da noz-vomica; um arranhao e o alvo convulsiona."),
+    6: ("Madeira do Upas", "Lenho da arvore-veneno das lendas: dizem que nada vive sob sua sombra."),
+}
+
+
+def seed_lenhador_venom(elements):
+    """1 madeira venenosa (Lenhador, Veneno, papel especifico) por tier, p/ o Inventor forjar
+    municao de Veneno (Matadora de Besta). Idempotente."""
+    veneno = elements.get("Veneno")
+    if veneno is None:
+        return 0
+    tier_rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
+    n = 0
+    for tier, (name, desc) in POISON_WOODS.items():
+        if Material.query.filter_by(name=name).first():
+            continue
+        sell, buy = _material_price(tier_rarity[tier])
+        db.session.add(Material(
+            name=name, rarity=tier_rarity[tier], tier=tier, role="especifico",
+            element_id=veneno.id, affinity_raw="Veneno", source_profession="lenhador",
+            description=desc, sell_price=sell, buy_price=buy,
+        ))
+        n += 1
+    db.session.flush()
+    return n
+
+
+# Preenchimento da grade elemento x tier do INVENTOR (municao): garante >=1 material NAO-cacador
+# (minerador/lenhador/herbalista) por elemento x tier, p/ a municao alcancar todo elemento em todo
+# tier (paridade com a flecha). Distribuicao: ~37,5% minerador, ~37,5% lenhador, 25% herbalista.
+_INVGAP_NOUN = {"minerador": "Cristal", "lenhador": "Cerne", "herbalista": "Essencia"}
+_INVGAP_THEME = {"Fogo": "Igneo", "Gelo": "Glacial", "Acido": "Corrosivo", "Eletrico": "Voltaico",
+                 "Veneno": "Toxico", "Necrotico": "Morbido", "Radiante": "Fulgente",
+                 "Psiquico": "Onirico", "Trovao": "Ressonante", "Energia": "Arcano"}
+_INVGAP_PATTERN = ["minerador", "lenhador", "minerador", "herbalista",
+                   "lenhador", "minerador", "lenhador", "herbalista"]  # 3:3:2 = ~37/37/25%
+
+
+def seed_inventor_gapfill(elements):
+    """Fecha a grade elemento x tier p/ a municao do Inventor: 1 material nao-cacador por celula
+    que so tinha cacador. role=especifico (pegavel pela municao). Idempotente."""
+    noncac = ("minerador", "lenhador", "herbalista")
+    tier_rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
+    covered = {(m.tier, m.element.name) for m in Material.query.filter(
+        Material.source_profession.in_(noncac)).all()
+        if m.element and m.element.name != "Normal" and m.tier}
+    gaps = sorted((t, el) for t in range(1, 7) for el in elements
+                  if el != "Normal" and (t, el) not in covered)
+    n = 0
+    for i, (tier, el) in enumerate(gaps):
+        src = _INVGAP_PATTERN[i % len(_INVGAP_PATTERN)]
+        mname = f"{_INVGAP_NOUN[src]} {_INVGAP_THEME.get(el, el)} T{tier}"
+        if Material.query.filter_by(name=mname).first():
+            continue
+        sell, buy = _material_price(tier_rarity[tier])
+        db.session.add(Material(
+            name=mname, rarity=tier_rarity[tier], tier=tier, role="especifico",
+            element_id=elements[el].id, affinity_raw=el, source_profession=src,
+            description=_thematic_desc(_INVGAP_NOUN[src], el),
+            sell_price=sell, buy_price=buy,
+        ))
+        n += 1
+    db.session.flush()
+    return n
+
+
 def run(verbose=True):
     app = create_app()
     with app.app_context():
@@ -510,8 +676,13 @@ def run(verbose=True):
         n_creatures = seed_creature_materials(elements, by_name)
         created = gapfill_elements(elements)
         created_tiers = gapfill_element_tiers(elements)
+        n_venom = seed_lenhador_venom(elements)   # Veneno do Lenhador -> Inventor alcanca Besta
+        n_invgap = seed_inventor_gapfill(elements)   # grade elemento x tier nao-cacador (municao)
         n_coureiro = seed_coureiro_recipes(professions)
-        n_alfaiate = seed_alfaiate_recipes(professions)
+        n_alfaiate = _seed_flex_recipes(professions["alfaiate"].id, ALFAIATE_KINDS, (5, 5, 10))
+        n_joalheiro = _seed_flex_recipes(professions["joalheiro"].id, JOALHEIRO_KINDS, (6, 6, 4))
+        n_escultor = _seed_flex_recipes(professions["escultor"].id, ESCULTOR_KINDS, (8, 6, 6))
+        n_inventor = _seed_flex_recipes(professions["inventor"].id, INVENTOR_KINDS, (8, 6, 6))
         n_ench = seed_enchantments(elements)
         db.session.commit()
         if verbose:
@@ -523,6 +694,9 @@ def run(verbose=True):
             print(f"  receitas ferreiro: {n_recipes}")
             print(f"  receitas coureiro: {n_coureiro}")
             print(f"  receitas alfaiate: {n_alfaiate}")
+            print(f"  receitas joalheiro: {n_joalheiro}")
+            print(f"  receitas escultor: {n_escultor}")
+            print(f"  receitas inventor: {n_inventor}")
             print(f"  espolios de caca (cacador): +{n_creatures}")
             print(f"  encantos   : {n_ench}")
             # sanity: distribuicao de materiais por profissao de coleta

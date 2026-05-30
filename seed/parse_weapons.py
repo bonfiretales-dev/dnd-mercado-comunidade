@@ -104,6 +104,34 @@ def parse_weapons(path=WEAPONS_HTML):
     return weapons
 
 
+def parse_firearms(path=WEAPONS_HTML):
+    """Le SO a secao 'Armas de Fogo' (firearms) — bases exclusivas do Inventor.
+
+    Mesma estrutura de `parse_weapons`, mas com category='firearm' (o Ferreiro nao as faz).
+    """
+    with open(path, encoding="utf-8") as f:
+        inner = html.unescape(re.sub(r"<[^>]+>", "", f.read()))
+    parts = re.split(r"<h3>([^<]+)</h3>", inner)
+    out = []
+    for k in range(1, len(parts), 2):
+        if "fogo" not in parts[k].strip().lower():
+            continue
+        for row in re.findall(r"<tr>(.*?)</tr>", parts[k + 1], re.S):
+            cells = re.findall(r"<td>(.*?)</td>", row, re.S)
+            if len(cells) != 5:
+                continue
+            name, price, dano, props, masteries = (c.strip() for c in cells)
+            name_clean = _clean_name(name)
+            dice, dtype = _split_damage(dano)
+            out.append({
+                "kind": "arma", "name": name, "name_clean": name_clean,
+                "gender": _infer_gender(name_clean), "category": "firearm",
+                "damage": dice, "damage_type": dtype, "properties": props,
+                "masteries": masteries, "price": price, "source": SOURCE,
+            })
+    return out
+
+
 def main():
     weapons = parse_weapons()
     by_cat = {}

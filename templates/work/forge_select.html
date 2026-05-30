@@ -15,7 +15,7 @@
       <span class="chip">{{ base.kind }}</span>
       {% if base.kind == "arma" %}<strong>{{ base.damage or '&mdash;'|safe }}</strong> {{ base.damage_type or '' }}
       {% else %}<strong>CA {{ base.armor_class or '&mdash;'|safe }}</strong>{% endif %}
-      &middot; Tier {{ tier }} &middot; Insumos: <span class="gold">{{ insumos_cost }}</span> gold
+      &middot; Tier {{ tier }} &middot; Custo: <span class="gold">{{ insumos_cost }}</span> gold
     </p>
     {% if base.properties %}<p class="muted">Propriedades: {{ base.properties }}</p>{% endif %}
     {% if base.masteries %}<p class="muted">Maestrias: {{ base.masteries }}</p>{% endif %}
@@ -41,7 +41,7 @@
           <label for="sel_{{ role }}">Material escolhido</label>
           <select id="sel_{{ role }}" name="{{ role_field[role] }}" {% if not role_ok.any %}disabled{% endif %}>
             {% for m, owned in options[role] %}
-              <option value="{{ m.id }}" {% if owned < need %}disabled{% endif %}>{{ m.name }}{% if m.element and m.element.name != 'Normal' %} &mdash; {{ m.element.name }}{% endif %} ({{ owned }}/{{ need }}{% if owned < need %} insuficiente{% endif %})</option>
+              <option value="{{ m.id }}" data-element="{{ m.element.name if m.element else 'Normal' }}" {% if owned < need %}disabled{% endif %}>{{ m.name }}{% if m.element and m.element.name != 'Normal' %} &mdash; {{ m.element.name }}{% endif %} ({{ owned }}/{{ need }}{% if owned < need %} insuficiente{% endif %})</option>
             {% endfor %}
           </select>
           <details style="margin:4px 0 12px;">
@@ -64,6 +64,18 @@
       {% endif %}
     {% endfor %}
 
+    {% if base.kind in ["bomba", "granada"] %}
+      <h2>Tipo de dano <span class="muted">&mdash; do material escolhido, ou Fogo</span></h2>
+      <label for="dmg_select">Elemento do dano da {{ base.kind }}</label>
+      <select id="dmg_select" name="damage_element">
+        <option value="Fogo">Fogo (padrao)</option>
+      </select>
+      <p class="muted" style="margin:4px 0 12px;">
+        Causa <strong>(2+tier)d6</strong> deste tipo. As opcoes sao os elementos dos 3 materiais
+        que voce escolheu acima &mdash; <strong>Fogo</strong> esta sempre disponivel.
+      </p>
+    {% endif %}
+
     <div class="cta-row" style="margin-top:8px;">
       <button class="btn btn-primary" type="submit"
         {% if active_job or not learned or ns.blocked %}disabled{% endif %}>Confirmar forja</button>
@@ -73,4 +85,37 @@
     {% if ns.blocked and not active_job %}<p class="muted">Falta material elegivel em algum papel &mdash; complete o estoque para forjar.</p>{% endif %}
   </form>
 </section>
+
+{% if base.kind in ["bomba", "granada"] %}
+<script>
+// Popula "Tipo de dano" com os elementos dos 3 materiais escolhidos (+ Fogo sempre).
+// Atualiza sempre que o jogador troca um material. Sem dependencias.
+(function () {
+  var dmg = document.getElementById('dmg_select');
+  if (!dmg) return;
+  var selects = ['sel_neutro', 'sel_especifico', 'sel_reagente']
+    .map(function (id) { return document.getElementById(id); })
+    .filter(Boolean);
+  function elementOf(sel) {
+    var opt = sel && sel.options[sel.selectedIndex];
+    return opt ? opt.getAttribute('data-element') : null;
+  }
+  function rebuild() {
+    var prev = dmg.value;
+    var els = ['Fogo'];
+    selects.forEach(function (s) {
+      var el = elementOf(s);
+      if (el && el !== 'Normal' && els.indexOf(el) === -1) els.push(el);
+    });
+    dmg.options.length = 0;   // limpa sem innerHTML (opcoes criadas via textContent abaixo)
+    els.forEach(function (el) {
+      dmg.add(new Option((el === 'Fogo') ? 'Fogo (padrao)' : el, el));
+    });
+    dmg.value = (els.indexOf(prev) !== -1) ? prev : 'Fogo';
+  }
+  selects.forEach(function (s) { s.addEventListener('change', rebuild); });
+  rebuild();
+})();
+</script>
+{% endif %}
 {% endblock %}

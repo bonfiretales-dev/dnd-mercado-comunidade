@@ -19,9 +19,13 @@
 
   <div class="card" style="margin:14px 0;">
     <p>
-      Custo: <span class="gold">{{ insumos }}</span> gold (consome o item cru) &middot;
+      Custo: <span class="gold">{{ insumos }}</span> gold (consome {{ 'o lote' if is_ammo else 'o item cru' }}) &middot;
       Valor do encantado: <span class="gold">{{ sale_value }}</span>
     </p>
+    {% if is_ammo %}
+    <p class="muted" style="margin:8px 0;">Encanta o <strong>lote inteiro de {{ item.quantity }}</strong> &mdash;
+      o bonus vale em todas. So o bonus de arma (sem teto de pontos).</p>
+    {% else %}
     <p style="margin:8px 0;">
       Pontos: <strong><span id="pts">0</span> / <span id="cap">{{ ceiling_no }}</span></strong>
       <span id="pts-warn" style="color:var(--red); display:none;"> &mdash; acima do teto!</span>
@@ -31,6 +35,7 @@
              style="width:auto;" onchange="ench()">
       Atunamento &mdash; +2 ao teto ({{ ceiling_no }} &rarr; {{ ceiling_slot }})
     </label>
+    {% endif %}
   </div>
 
   <form method="post" id="enchant-form" action="{{ url_for('work.encantar', key=prof.key) }}" class="stacked">
@@ -38,7 +43,7 @@
 
     <h2>Slot 1 &mdash; Bonus{% if defensives %} / Defensivo{% endif %}</h2>
     {% if allow.max_bonus > 0 or defensives %}
-      {% set blabel = 'acerto e dano' if kind == 'arma' else 'CA' %}
+      {% set blabel = 'acerto e dano' if kind in ['arma', 'municao', 'flecha'] else 'CA' %}
       <select name="slot1" style="width:auto;" onchange="ench()">
         <option value="" data-pts="0">Nada</option>
         {% for b in range(1, allow.max_bonus + 1) %}
@@ -48,11 +53,30 @@
           <option value="{{ key }}" data-pts="{{ d.pts }}">{{ d.name }} &middot; {{ d.pts }} pts</option>
         {% endfor %}
       </select>
-      {% if kind == 'arma' %}<p class="muted">+N no acerto e dano FISICO da arma (bonus magico e so de focos do Joalheiro).</p>
+      {% if is_ammo %}<p class="muted">+N no acerto e dano de cada tiro &mdash; vale no lote inteiro de {{ item.quantity }}.</p>
+      {% elif kind == 'arma' %}<p class="muted">+N no acerto e dano FISICO da arma (bonus magico e so de focos do Joalheiro).</p>
       {% else %}<p class="muted">+N na Classe de Armadura, ou um efeito defensivo.</p>{% endif %}
       {% for key, d in defensives %}<p class="muted">{{ d.name }}: {{ d.desc }}</p>{% endfor %}
     {% else %}<p class="muted">Bonus indisponivel nesta raridade.</p>{% endif %}
 
+    {% if is_ammo %}
+    <h2>Slot 2 &mdash; Matadora de <span class="muted">(+{{ slayer_dice }}d6 do dano da arma, so contra o tipo certo)</span></h2>
+    {% if slayer_options %}
+      <select name="slayer" style="width:auto;">
+        <option value="">Nenhuma</option>
+        {% for tipo, el in slayer_options %}
+          <option value="{{ tipo }}">{{ tipo }} (material de {{ el }})</option>
+        {% endfor %}
+      </select>
+      <p class="muted">A municao causa o dano da ARMA, e ganha <strong>+{{ slayer_dice }}d6 do dano da
+        arma</strong> SO ao acertar a criatura do tipo. O tipo e liberado pelo elemento do material da municao.</p>
+    {% else %}
+      <p class="muted">Nenhum tipo disponivel &mdash; forje a municao com material elemental
+        (ex.: material de Fogo &rarr; "Matadora de Planta").</p>
+    {% endif %}
+    {% endif %}
+
+    {% if not is_ammo %}
     <h2>Slot 2 &mdash; Dano / Resistencia{% if evasion_possible %} / Evasao{% endif %}</h2>
     {% set has_dice = kind == 'arma' and allow.max_dice > 0 %}
     {% set has_resist = kind != 'arma' and allow.resist and elements %}
@@ -90,6 +114,7 @@
       </select>
       {% for el in elements %}{% if spells[el] %}<p class="muted">{{ spells[el][0] }} ({{ el }}): {{ spells[el][1] }}</p>{% endif %}{% endfor %}
     {% else %}<p class="muted">{% if not elements %}Item de elemento Normal nao concede magia.{% else %}Sem magia nesta raridade.{% endif %}</p>{% endif %}
+    {% endif %}{# /not is_ammo: municao usa "Matadora de" no lugar dos slots 2/3 #}
 
     <div class="cta-row" style="margin-top:14px;">
       <button class="btn btn-primary" id="confirm-btn" type="submit"
@@ -104,6 +129,7 @@
 {% block scripts %}
 <script>
 var CEIL = { no: {{ ceiling_no }}, slot: {{ ceiling_slot }} };
+var IS_AMMO = {{ 'true' if is_ammo else 'false' }};
 function ench() {
   var form = document.getElementById('enchant-form');
   var pts = 0;
@@ -111,8 +137,11 @@ function ench() {
     var o = s.options[s.selectedIndex];
     if (o) pts += parseInt(o.dataset.pts || '0', 10);
   });
-  var cap = document.getElementById('attune').checked ? CEIL.slot : CEIL.no;
-  document.getElementById('pts').textContent = pts;
+  var ptsEl = document.getElementById('pts');
+  if (ptsEl) ptsEl.textContent = pts;
+  if (IS_AMMO) return;   // municao/flecha: sem teto de pontos
+  var attuneEl = document.getElementById('attune');
+  var cap = (attuneEl && attuneEl.checked) ? CEIL.slot : CEIL.no;
   document.getElementById('cap').textContent = cap;
   var over = pts > cap;
   document.getElementById('pts-warn').style.display = over ? '' : 'none';
