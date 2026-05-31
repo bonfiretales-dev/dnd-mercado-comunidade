@@ -28,6 +28,53 @@ def _effect(material):
     return ""
 
 
+def _conta_max_itens():
+    """A CONTA: por tier, o build de MAIOR custo (<= teto SEM atun) de cada tipo
+    (arma/armadura/escudo/cajado). Computado dos custos + caps + teto -> sempre em sincronia."""
+    er, ed = enchant_rules, enchant_data
+    A, V, D = er.PT_BONUS_ARMA, er.PT_BONUS_VEST, er.PT_DADO
+    RES, EVA, CRIT = er.PT_RESIST, er.PT_EVASION, ed.DEFENSIVE_EFFECTS["crit"]["pts"]
+
+    def best(opts, teto):
+        d, c = "—", 0
+        for desc, cost in opts:
+            if teto >= cost > c:
+                d, c = desc, cost
+        return {"desc": d, "custo": c}
+
+    def wb(t, mag):            # arma / cajado: bonus (fisico/magico) + dado
+        a = er.allowed("arma", t); out = []
+        for b in range(0, a["max_bonus"] + 1):
+            for n in range(0, a["max_dice"] + 1):
+                p = []
+                if b: p.append(f"+{b}{' mag' if mag else ''}")
+                if n: p.append(f"{n}d6")
+                out.append(("/".join(p) or "—", A.get(b, 0) + n * D))
+        return out
+
+    def vest(t, esc):          # armadura/escudo: (CA ou crit) + (resist [ou evasao])
+        al = er.allowed("escudo" if esc else "armadura", t)
+        BT = A if esc else V
+        s1 = [("—", 0), ("crit", CRIT)] + [(f"+{b}CA", BT[b]) for b in range(1, al["max_bonus"] + 1)]
+        s2 = [("—", 0)] + ([("resist", RES)] if al["resist"] else [])
+        if not esc and er.evasion_possible("armadura", t, ["Energia"]):
+            s2.append(("evasao", EVA))
+        out = []
+        for d1, c1 in s1:
+            for d2, c2 in s2:
+                desc = " + ".join(x for x in (d1, d2) if x != "—") or "—"
+                out.append((desc, c1 + c2))
+        return out
+
+    rows = []
+    for t in (1, 2, 3, 4, 5):
+        teto = er.POINTS_CEILING[t][0]
+        rows.append({"tier": t, "teto": teto,
+                     "arma": best(wb(t, False), teto), "armadura": best(vest(t, False), teto),
+                     "escudo": best(vest(t, True), teto), "cajado": best(wb(t, True), teto)})
+    return rows
+
+
 @bp.route("/wiki")
 @login_required
 def index():
@@ -78,6 +125,18 @@ def index():
     }
     enchant_ceiling = [{"tier": t, "sem": enchant_rules.POINTS_CEILING[t][0],
                         "com": enchant_rules.POINTS_CEILING[t][1]} for t in (1, 2, 3, 4, 5)]
+    enchant_focus = _caps("cajado")        # foco = como arma; slot 1 = bonus MAGICO (+ataque/CD)
+    enchant_conta = _conta_max_itens()     # A CONTA: item maximo de cada tipo por tier (comp + custo)
+    enchant_pesos = [
+        ("Bonus de arma / foco", "+1 = 3 · +2 = 10 · +3 = 20"),
+        ("Bonus de CA (armadura)", "+1 = 6 · +2 = 20 · +3 = 24"),
+        ("Bonus de CA (escudo)", "+1 = 3 · +2 = 10 · +3 = 20"),
+        ("1 dado elemental (1d6)", str(enchant_rules.PT_DADO)),
+        ("Resistencia / Evasao de magia", f"{enchant_rules.PT_RESIST} / {enchant_rules.PT_EVASION}"),
+        ("Imunidade a critico", str(enchant_data.DEFENSIVE_EFFECTS["crit"]["pts"])),
+        ("Magia (truque .. 5o circulo)", " · ".join(str(enchant_rules.PT_SPELL[c]) for c in range(6))),
+        ("Atunamento (slot)", "+25% no teto"),
+    ]
 
     # municao/flecha "Matadora de": elemento do material -> tipos de criatura que o lote mata
     # (+1d6/+2d6/+3d6 do DANO DA ARMA, so contra aquele tipo). Inverte CREATURE_SLAYER (tipo->elem).
@@ -122,6 +181,9 @@ def index():
         enchant_weapon=enchant_weapon,
         enchant_armor=enchant_armor,
         enchant_shield=enchant_shield,
+        enchant_focus=enchant_focus,
+        enchant_conta=enchant_conta,
+        enchant_pesos=enchant_pesos,
         enchant_costs=enchant_costs,
         enchant_ceiling=enchant_ceiling,
         tiers=[1, 2, 3, 4, 5],

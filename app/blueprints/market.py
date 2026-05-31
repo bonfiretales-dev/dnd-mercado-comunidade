@@ -25,6 +25,8 @@ def index():
     # nao mostra as proprias ofertas (nao da p/ comprar de si mesmo)
     offers = market_service.browse(exclude_character_id=char.id)
     mine = market_service.my_listings(char.id)
+    orders = market_service.list_orders(exclude_character_id=char.id)   # 'procura-se' de outros
+    my_orders = market_service.my_orders(char.id)
     bases = (BaseTemplate.query
              .order_by(BaseTemplate.kind, BaseTemplate.category, BaseTemplate.name).all())
     elements = [e.name for e in Element.query.order_by(Element.name).all()]
@@ -37,7 +39,8 @@ def index():
                    .order_by(Profession.name).all())
     return render_template(
         "market/comprar.html", char=char, offers=offers, mine=mine,
-        bases=bases, elements=elements, slots=slots, tiers=[1, 2, 3, 4, 5, 6],
+        orders=orders, my_orders=my_orders,
+        bases=bases, elements=elements, slots=slots, tiers=[1, 2, 3, 4, 5],
         craft_profs=craft_profs)
 
 
@@ -128,4 +131,51 @@ def comprar_materiais():
     flash(f"Comprei o minimo p/ forjar {base.name} (T{tier}): neutro {b['neutro']}, "
           f"especifico {b['especifico']}, reagente {b['reagente']} — gastei {res['spent']} gold.",
           "success")
+    return redirect(url_for("market.index"))
+
+
+@bp.route("/comprar/pedido", methods=["POST"])
+@login_required
+def criar_pedido():
+    """Cria um pedido de compra ('procura-se') manufaturado ou encantado."""
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    kind = request.form.get("order_kind") or "manufaturado"
+    base_id = request.form.get("base_template_id", type=int) or None
+    tier = request.form.get("tier", type=int) or None
+    if kind == "manufaturado":
+        els = [request.form.get(f"elem{i}") for i in (1, 2, 3)]
+        els = list(dict.fromkeys(e for e in els if e))   # remove vazios + duplicados, mantem ordem
+        criteria = {"elements": els}
+    else:
+        s2tipo = request.form.get("slot2_tipo") or ""
+        slot2 = {"tipo": s2tipo, "element": request.form.get("slot2_elem") or None} if s2tipo else None
+        s3el = request.form.get("slot3_elem") or ""
+        s3circ = request.form.get("slot3_circle", type=int)
+        slot3 = {"element": s3el or None, "circle": s3circ or None} if (s3el or s3circ) else None
+        criteria = {"bonus": request.form.get("bonus", type=int) or None, "slot2": slot2, "slot3": slot3}
+    try:
+        market_service.create_order(char, kind, base_id, tier, criteria)
+    except market_service.MarketError as e:
+        flash(str(e), "warning")
+        return redirect(url_for("market.index"))
+    flash("Pedido no quadro 'procura-se'. Voce sera servido quando anunciarem um item compativel.", "success")
+    return redirect(url_for("market.index"))
+
+
+@bp.route("/comprar/pedido/cancelar", methods=["POST"])
+@login_required
+def cancelar_pedido():
+    char = _active_character()
+    if char is None:
+        flash("Selecione um personagem ativo.", "warning")
+        return redirect(url_for("settings.index"))
+    try:
+        market_service.cancel_order(char, request.form.get("order_id", type=int))
+    except market_service.MarketError as e:
+        flash(str(e), "warning")
+        return redirect(url_for("market.index"))
+    flash("Pedido cancelado.", "success")
     return redirect(url_for("market.index"))

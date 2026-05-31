@@ -247,10 +247,14 @@ _SOURCE_NOUN = {"minerador": "Minerio", "lenhador": "Madeira", "herbalista": "Er
                 "cacador": "Espolio", "alquimista": "Mistura"}
 
 
-def _thematic_desc(noun, element):
-    """'<substantivo> que <essencia do elemento>.'; Normal -> material bruto sem afinidade."""
+def _thematic_desc(noun, element, name=None):
+    """'<Nome>, <substantivo> que <essencia do elemento>.'; Normal -> material bruto sem afinidade.
+
+    O nome (unico) entra na frase p/ garantir DESCRICAO UNICA por material — varios materiais da
+    mesma fonte+elemento nao podem repetir a mesma descricao (ex.: 5 minerios Necroticos)."""
     ess = _DESC_ESSENCE.get(element)
-    return f"{noun} que {ess}." if ess else f"{noun} sem afinidade elemental, base de receita."
+    body = f"{noun.lower()} que {ess}" if ess else f"{noun.lower()} sem afinidade elemental, base de receita"
+    return f"{name}, {body}." if name else f"{noun} que {ess}." if ess else f"{noun} sem afinidade elemental, base de receita."
 
 
 def _get_or_create_material(by_name, elements, name, role, tier, family, source=None):
@@ -274,7 +278,7 @@ def _get_or_create_material(by_name, elements, name, role, tier, family, source=
     m = Material(
         name=name, rarity=rarity, tier=tier, role=role,
         element_id=elements[elem_name].id, affinity_raw=affinity,
-        source_profession=source, description=_thematic_desc(_SOURCE_NOUN.get(source, "Material"), elem_name),
+        source_profession=source, description=_thematic_desc(_SOURCE_NOUN.get(source, "Material"), elem_name, name),
         sell_price=sell, buy_price=buy,
     )
     db.session.add(m)
@@ -639,6 +643,82 @@ def gapfill_element_tiers(elements):
     return created
 
 
+def gapfill_job_grids(elements):
+    """Grade CHEIA elemento x tier por PROFISSAO de coleta (substitui o gapfill global).
+
+    Garante que CADA papel elemental de coleta — minerador/neutro, lenhador/especifico e
+    herbalista/especifico — tenha um material para TODO elemento em TODO tier (1..5). O
+    Cacador/especifico ja vem cheio de `creature_materials.py`. Chave = (profissao, papel,
+    elemento, tier), e nao mais (elemento, tier) global: por isso fecha os buracos por-trabalho.
+
+    Pass A: encaixa os materiais CURADOS (generated_materials.GENERATED) na celula do seu
+            trabalho, preservando lore/efeito escritos a mao.
+    Pass B: preenche o que sobrar com a grade gerada (element_tier_materials), com nome e
+            descricao UNICOS por celula. Idempotente: nunca duplica nome.
+    """
+    from seed.generated_materials import (
+        GENERATED, SOURCE_ROLE as GEN_SOURCE_ROLE, TIER_RARITY as GEN_TIER_RARITY,
+        ELEMENT_AFFINITY as GEN_AFFINITY,
+    )
+    from seed.element_tier_materials import (
+        SOURCES, ELEMENTS, TIERS, SOURCE_ROLE as GRID_SOURCE_ROLE, cell_spec,
+    )
+
+    # Espelha a regra pos-seed "minerador/especifico -> neutro": um metal elemental de receita
+    # ja conta como cobertura do papel neutro do minerador (preserva o material curado).
+    def _norm(prof, role):
+        return (prof, "neutro") if (prof == "minerador" and role == "especifico") else (prof, role)
+
+    have = {(_norm(m.source_profession, m.role) + (m.element_id, m.tier))
+            for m in Material.query.all() if m.element_id and m.tier}
+    taken = {m.name for m in Material.query.all()}
+    created = []
+
+    def _add(name, rarity, tier, role, elem_id, affinity, prof, lore, effect):
+        sell, buy = _material_price(rarity)
+        db.session.add(Material(
+            name=name, rarity=rarity, tier=tier, role=role, element_id=elem_id,
+            affinity_raw=affinity, source_profession=prof, description=lore,
+            weapon_effect=effect, armor_effect=effect, sell_price=sell, buy_price=buy,
+        ))
+        taken.add(name)
+        have.add((prof, role, elem_id, tier))
+        created.append(name)
+
+    # ---- Pass A: materiais curados nos seus trabalhos ----
+    for spec in GENERATED:
+        elem = elements.get(spec["element"])
+        if elem is None:
+            continue
+        role, prof, _ = GEN_SOURCE_ROLE[spec["source"]]
+        key = (prof, role, elem.id, spec["tier"])
+        if key in have or spec["name"] in taken:
+            continue
+        rarity = GEN_TIER_RARITY[spec["tier"]]
+        _add(spec["name"], rarity, spec["tier"], role, elem.id,
+             GEN_AFFINITY.get(spec["element"], spec["element"]), prof,
+             spec["lore"], spec["effect"])
+
+    # ---- Pass B: grade gerada fecha o restante ----
+    for source in SOURCES:
+        role, prof, _label, _verb = GRID_SOURCE_ROLE[source]
+        for el_name in ELEMENTS:
+            elem = elements.get(el_name)
+            if elem is None:
+                continue
+            for tier in TIERS:
+                if (prof, role, elem.id, tier) in have:
+                    continue
+                spec = cell_spec(source, el_name, tier, taken)
+                if spec is None:
+                    continue
+                _add(spec["name"], spec["rarity"], tier, role, elem.id,
+                     spec["affinity"], prof, spec["lore"], spec["effect"])
+
+    db.session.flush()
+    return created
+
+
 def seed_creature_materials(elements, by_name):
     """Espolios de Caca do Cacador (criaturas curadas em seed/creature_materials.py).
 
@@ -775,7 +855,7 @@ def seed_inventor_gapfill(elements):
         db.session.add(Material(
             name=name, rarity=tier_rarity[tier], tier=tier, role="especifico",
             element_id=elements[el].id, affinity_raw=el, source_profession=src,
-            description=_thematic_desc(_SOURCE_NOUN[src], el),
+            description=_thematic_desc(_SOURCE_NOUN[src], el, name),
             sell_price=sell, buy_price=buy,
         ))
         n += 1
@@ -794,7 +874,7 @@ def run(verbose=True):
         n_recipes = seed_ferreiro_recipes(professions, elements, by_name)
         n_creatures = seed_creature_materials(elements, by_name)
         created = gapfill_elements(elements)
-        created_tiers = gapfill_element_tiers(elements)
+        created_tiers = gapfill_job_grids(elements)   # grade CHEIA por trabalho (elemento x tier)
         n_venom = seed_lenhador_venom(elements)   # Veneno do Lenhador -> Inventor alcanca Besta
         n_invgap = seed_inventor_gapfill(elements)   # grade elemento x tier nao-cacador (municao)
         n_coureiro = seed_coureiro_recipes(professions)
@@ -817,7 +897,7 @@ def run(verbose=True):
             print(f"  profissoes : {Profession.query.count()}")
             print(f"  elementos  : {Element.query.count()}")
             print(f"  materiais  : {Material.query.count()}  (gap-fill elemento: {created or '-'})")
-            print(f"  gap-fill elemento x tier: +{len(created_tiers)} material(is)")
+            print(f"  grade cheia por trabalho (elemento x tier): +{len(created_tiers)} material(is)")
             print(f"  receitas ferreiro: {n_recipes}")
             print(f"  receitas coureiro: {n_coureiro}")
             print(f"  receitas ferreiro vestivel (elmo/manoplas): {n_ferwear}")

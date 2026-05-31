@@ -44,5 +44,10 @@ def vender():
         return redirect(url_for("inventory.index"))
 
     name = market_service.good_name(listing.listing_type, listing.ref_id)
-    flash(f"'{name}' anunciado no mercado por {listing.unit_price} gold cada.", "success")
+    match = market_service.try_automatch(listing)   # cumpre um pedido aberto compativel, se houver
+    if match:
+        flash(f"'{name}' cumpriu o pedido de {match['buyer']} e foi vendido na hora por "
+              f"{match['total']} gold!", "success")
+    else:
+        flash(f"'{name}' anunciado no mercado por {listing.unit_price} gold cada.", "success")
     return redirect(url_for("inventory.index"))

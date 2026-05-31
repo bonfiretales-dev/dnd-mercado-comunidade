@@ -104,6 +104,10 @@
       <button class="btn btn-sm" type="submit"
         title="Da 20 de cada material do jogo p/ testar a forja">+20 de cada material (debug)</button>
     </form>
+    <form method="post" action="{{ url_for('settings.debug_grant_gold') }}" style="margin:0">
+      <button class="btn btn-sm" type="submit"
+        title="Da 90.000 de gold ao personagem ativo">+90k gold (debug)</button>
+    </form>
   </div>
   {% endif %}
 </div>

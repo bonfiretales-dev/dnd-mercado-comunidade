@@ -156,12 +156,41 @@
     <!-- ============ ORCAMENTO DE PONTOS ============ -->
     <h3 style="margin-top:22px;">Orcamento de pontos por tier</h3>
     <p class="muted">A soma dos pontos dos 3 slots nao pode passar do teto do tier; o
-      <strong>atunamento</strong> (custa {{ enchant_costs.attune }} pts) sobe o teto:</p>
+      <strong>atunamento</strong> sobe o teto em <strong>25%</strong> (a magia entra trocando ~1 degrau de fisico):</p>
     <table>
       <thead><tr><th>Tier</th><th>Sem atunamento</th><th>Com atunamento</th></tr></thead>
       <tbody>
         {% for c in enchant_ceiling %}
         <tr><td>T{{ c.tier }}</td><td>{{ c.sem }} pts</td><td>{{ c.com }} pts</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:22px;">A conta &mdash; item maximo por tipo e tier</h3>
+    <p class="muted">O maior build de cada tipo que cabe no teto <strong>sem atunamento</strong>, com o custo em
+      pontos &mdash; computado das regras (e o que o jogo realmente permite). Com atunamento, o teto sobe 25% e
+      entra a magia.</p>
+    <table>
+      <thead><tr><th>Tier</th><th>Teto</th><th>Arma</th><th>Armadura</th><th>Escudo</th><th>Cajado (foco)</th></tr></thead>
+      <tbody>
+        {% for r in enchant_conta %}
+        <tr>
+          <td>T{{ r.tier }}</td><td>{{ r.teto }}</td>
+          <td>{{ r.arma.desc }} <span class="muted">({{ r.arma.custo }})</span></td>
+          <td>{{ r.armadura.desc }} <span class="muted">({{ r.armadura.custo }})</span></td>
+          <td>{{ r.escudo.desc }} <span class="muted">({{ r.escudo.custo }})</span></td>
+          <td>{{ r.cajado.desc }} <span class="muted">({{ r.cajado.custo }})</span></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:22px;">Pesos por efeito <span class="muted">(a base da conta)</span></h3>
+    <table>
+      <thead><tr><th>Efeito</th><th>Pontos</th></tr></thead>
+      <tbody>
+        {% for nome, pts in enchant_pesos %}
+        <tr><td>{{ nome }}</td><td>{{ pts }}</td></tr>
         {% endfor %}
       </tbody>
     </table>

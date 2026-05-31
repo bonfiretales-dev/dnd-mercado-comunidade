@@ -26,10 +26,14 @@ PT_EVASION = 4
 PT_SPELL = {0: 2, 1: 3, 2: 6, 3: 10, 4: 14, 5: 20}
 PT_ATTUNE = 2
 
-# 5 tiers (sem comum): os EFEITOS descem um degrau (o que era do comum sai); incomum menor herda
-# o teto que antes era do incomum.
+# Teto de pontos por tier: (SEM atunamento, COM atunamento). Derivado da CONTA teorica (custo do item
+# fisico/defensivo MAXIMO de cada tier entre espada/armadura/escudo/cajado):
+#   SEM atun  = item fisico cheio do tier (sem magia).
+#   COM atun  = SEM atun * 1.25 (atunamento sobe o teto 25%; a magia mantem o custo por circulo e usa
+#               essa folga -- magia alta troca 1 degrau de fisico).
+# Ancoras (usuario): T2 espada +1/1d6 e armadura mizium (crit+evasao); T3 +2/2d6; T5 +3/3d6.
 POINTS_CEILING = {
-    1: (4, 6), 2: (6, 8), 3: (10, 12), 4: (14, 16), 5: (24, 28),
+    1: (3, 4), 2: (10, 13), 3: (16, 20), 4: (24, 30), 5: (29, 36),
 }
 
 ENCHANT_COST = {  # aba "Encantadores" do Crafting.xlsx (T1=incomum menor .. T5=muito raro menor)
@@ -48,6 +52,9 @@ RARITY_NAME = {
 
 WEARABLE_KINDS = ("armadura", "escudo", "elmo", "manoplas")   # armadura metalica do Ferreiro (CA)
 AMMO_KINDS = ("municao", "flecha")   # municao/flecha: encanto SO de bonus de arma (+1/+2/+3), em lote
+# focos de conjuracao: encantados COMO ARMA, mas o slot 1 e BONUS MAGICO (+N de ataque magico e CD,
+# custo 3/10/20 = PT_BONUS_ARMA, que bonus_points ja devolve por nao serem WEARABLE_KINDS).
+FOCUS_KINDS = ("cajado", "varinha", "carta", "simbolo", "druidico")
 SPELL_CIRCLE = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}  # tier -> maior circulo (incomum menor = 1o)
 # bonus de municao por tier (aba "Encantamento", secao Municao), descido um degrau com a escada.
 AMMO_MAX_BONUS = {1: 1, 2: 2, 3: 2, 4: 3, 5: 3}
@@ -123,7 +130,7 @@ def allowed(kind, tier):
         # sem teto de pontos (o cap de bonus por tier ja e a trava).
         return {"max_bonus": AMMO_MAX_BONUS[t], "max_dice": 0, "resist": False,
                 "spell": False, "max_circle": -1, "defensives": []}
-    if kind == "arma":
+    if kind == "arma" or kind in FOCUS_KINDS:   # foco = como arma (slot 1 vira bonus MAGICO no rotulo)
         dice = {1: 1, 2: 2, 3: 2, 4: 3, 5: 3}[t]
         return {"max_bonus": {1: 1, 2: 2, 3: 2, 4: 3, 5: 3}[t],
                 "max_dice": dice, "resist": False,
@@ -169,7 +176,7 @@ def validate(choices, kind, tier, attunement, elements):
         errs.append(f"'{d['name']}' so em armadura/escudo de tier {d['tier']}+.")
     s2 = parse_slot2(choices.get("slot2"))
     if s2["dice"]:
-        if kind != "arma" or s2["dice"] > a["max_dice"]:
+        if (kind != "arma" and kind not in FOCUS_KINDS) or s2["dice"] > a["max_dice"]:
             errs.append(f"Dados de dano acima do permitido (max {a['max_dice']}d6).")
         if s2["dice_element"] not in elements:
             errs.append("Elemento de dano nao esta entre os do item.")

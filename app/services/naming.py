@@ -140,10 +140,13 @@ def enchant_flavor(choices):
     sensory = SENSORY_FLAVOR.get(primary)
     if sensory:
         parts.append(f"O item {sensory}.")
+    from app.services.enchant_rules import FOCUS_KINDS
     bonus = int(choices.get("bonus") or 0)
     if bonus:
         if choices.get("kind") == "arma":
             parts.append(f"Linhas de poder (+{bonus}) o deixam visivelmente mais preciso e mortal.")
+        elif choices.get("kind") in FOCUS_KINDS:   # foco: o bonus e de ataque magico e CD
+            parts.append(f"Runas de canalizacao (+{bonus} de ataque magico e CD) tornam suas magias mais certeiras.")
         else:   # vestivel/armadura: o bonus e de CA (protecao), nao de acerto
             parts.append(f"Reforcos arcanos (+{bonus} de CA) o tornam mais resistente e protetor.")
     if choices.get("dice"):

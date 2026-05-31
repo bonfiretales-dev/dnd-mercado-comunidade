@@ -15,6 +15,7 @@
 
   <div class="cta-row" style="margin:8px 0 16px;">
     <button class="btn btn-primary" id="tab-buscar-btn" type="button" onclick="mkTab('buscar')">Buscar ({{ offers|length }})</button>
+    <button class="btn" id="tab-pedidos-btn" type="button" onclick="mkTab('pedidos')">Pedidos ({{ orders|length }})</button>
     <button class="btn" id="tab-vendas-btn" type="button" onclick="mkTab('vendas')">Minhas Vendas ({{ mine|length }})</button>
     <button class="btn" id="tab-mat-btn" type="button" onclick="mkTab('mat')">Comprar materiais</button>
   </div>
@@ -33,10 +34,12 @@
         </select>
       </div>
       <div>
-        <label for="f-elem">Elemento</label>
-        <select id="f-elem" style="width:auto;" onchange="mkFilter()">
-          <option value="">Todos</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}
-        </select>
+        <label>Elementos <span class="muted">(manuf., qualquer ordem)</span></label>
+        <div style="display:flex; gap:4px;">
+          <select id="f-elem" style="width:auto;" onchange="mkFilter()"><option value="">Qualquer</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select>
+          <select id="f-elem2" style="width:auto;" onchange="mkFilter()"><option value="">+</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select>
+          <select id="f-elem3" style="width:auto;" onchange="mkFilter()"><option value="">+</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select>
+        </div>
       </div>
       <div>
         <label for="f-type">Categoria</label>
@@ -53,6 +56,14 @@
           <option value="">Todos</option>{% for s in slots %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
         </select>
       </div>
+      <div>
+        <label>Encanto <span class="muted">(ench.: bonus + slots)</span></label>
+        <div style="display:flex; gap:4px;">
+          <select id="f-bonus" style="width:auto;" onchange="mkFilter()"><option value="">Bonus</option><option value="1">+1+</option><option value="2">+2+</option><option value="3">+3</option></select>
+          <select id="f-s2" style="width:auto;" onchange="mkFilter()"><option value="">Slot 2</option><option value="dado">Dado</option><option value="resist">Resist.</option><option value="evasao">Evasao</option></select>
+          <select id="f-s3" style="width:auto;" onchange="mkFilter()"><option value="">Magia de</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select>
+        </div>
+      </div>
       <button class="btn btn-sm" type="button" onclick="mkClear()">Limpar</button>
       <div class="muted" id="buscar-count" style="margin-left:auto;"></div>
     </div>
@@ -64,7 +75,11 @@
       </thead>
       <tbody>
         {% for o in offers %}
-        <tr data-name="{{ o.search }}" data-tier="{{ o.tier }}" data-elem="{{ o.element }}" data-type="{{ o.type_label }}" data-slot="{{ o.slot }}">
+        <tr data-name="{{ o.search }}" data-tier="{{ o.tier }}" data-type="{{ o.type_label }}" data-slot="{{ o.slot }}"
+            data-elements="{% if o.elements %}{{ o.elements|join(',') }}{% elif o.element != 'Normal' %}{{ o.element }}{% endif %}"
+            data-bonus="{{ o.enchant_slots.bonus if o.enchant_slots else 0 }}"
+            data-s2type="{{ o.enchant_slots.slot2.tipo if (o.enchant_slots and o.enchant_slots.slot2) else '' }}"
+            data-s3elem="{{ o.enchant_slots.slot3.element if (o.enchant_slots and o.enchant_slots.slot3) else '' }}">
           <td>{{ o.name }}{{ good_detail(o) }}</td>
           <td><span class="chip">{{ o.type_label }}</span></td>
           <td>{{ o.tier or '&mdash;'|safe }}</td>
@@ -128,6 +143,86 @@
     {% endif %}
   </div>
 
+  <!-- ============================= PEDIDOS ============================= -->
+  <div id="tab-pedidos" style="display:none;">
+    <div class="card" style="margin-bottom:14px;">
+      <h2 style="margin-top:0;">Novo pedido <span class="muted">(procura-se)</span></h2>
+      <p class="muted">Pe&ccedil;a um item que o mercado n&atilde;o tem. Quando algu&eacute;m anunciar um
+        item compat&iacute;vel, ele cumpre seu pedido na hora (paga do seu gold, pre&ccedil;o do sistema).</p>
+      <form method="post" action="{{ url_for('market.criar_pedido') }}" class="stacked" style="max-width:640px;">
+        <label>O que voce quer?</label>
+        <select name="order_kind" id="po-kind" style="width:auto;" onchange="poKind()">
+          <option value="manufaturado">Manufaturado (cru)</option>
+          <option value="encantado">Encantado</option>
+        </select>
+        <label for="po-base">Tipo do item <span class="muted">(opcional no encantado)</span></label>
+        <select name="base_template_id" id="po-base" style="width:auto;">
+          <option value="">Qualquer tipo</option>
+          {% for b in bases %}<option value="{{ b.id }}">{{ b.name }} ({{ b.kind }})</option>{% endfor %}
+        </select>
+        <label for="po-tier">Tier <span class="muted">(opcional)</span></label>
+        <select name="tier" id="po-tier" style="width:auto;">
+          <option value="">Qualquer</option>{% for t in tiers %}<option value="{{ t }}">T{{ t }}</option>{% endfor %}
+        </select>
+        <div id="po-manuf">
+          <label>Elementos <span class="muted">(qualquer ordem; o item precisa ter todos os escolhidos)</span></label>
+          <div style="display:flex; gap:8px;">
+            {% for n in [1,2,3] %}
+            <select name="elem{{ n }}" style="width:auto;"><option value="">&mdash;</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select>
+            {% endfor %}
+          </div>
+        </div>
+        <div id="po-ench" style="display:none;">
+          <label>Encanto desejado <span class="muted">(b&ocirc;nus + os 3 slots; tudo opcional)</span></label>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <div><div class="muted" style="font-size:0.85em;">B&ocirc;nus (slot 1)</div>
+              <select name="bonus" style="width:auto;"><option value="">Qualquer</option><option value="1">+1+</option><option value="2">+2+</option><option value="3">+3</option></select></div>
+            <div><div class="muted" style="font-size:0.85em;">Slot 2</div>
+              <select name="slot2_tipo" style="width:auto;"><option value="">Qualquer</option><option value="dado">Dado</option><option value="resist">Resist&ecirc;ncia</option><option value="evasao">Evas&atilde;o</option></select></div>
+            <div><div class="muted" style="font-size:0.85em;">Slot 2 &mdash; elemento</div>
+              <select name="slot2_elem" style="width:auto;"><option value="">Qualquer</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select></div>
+            <div><div class="muted" style="font-size:0.85em;">Magia (slot 3) &mdash; elemento</div>
+              <select name="slot3_elem" style="width:auto;"><option value="">Qualquer</option>{% for e in elements %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select></div>
+            <div><div class="muted" style="font-size:0.85em;">C&iacute;rculo m&iacute;n.</div>
+              <select name="slot3_circle" style="width:auto;"><option value="">Qualquer</option>{% for c in [1,2,3,4,5] %}<option value="{{ c }}">{{ c }}&ordm;+</option>{% endfor %}</select></div>
+          </div>
+        </div>
+        <div class="cta-row" style="margin-top:10px;"><button class="btn btn-primary" type="submit">Registrar pedido</button></div>
+      </form>
+    </div>
+
+    {% if my_orders %}
+    <h3>Meus pedidos</h3>
+    <table>
+      <thead><tr><th>Tipo</th><th>Criterio</th><th>Cancelar</th></tr></thead>
+      <tbody>
+        {% for o in my_orders %}
+        <tr>
+          <td><span class="chip">{{ o.kind }}</span></td>
+          <td>{{ o.label }}</td>
+          <td><form method="post" action="{{ url_for('market.cancelar_pedido') }}"><input type="hidden" name="order_id" value="{{ o.order.id }}"><button class="btn btn-sm btn-danger">Cancelar</button></form></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    <h3 style="margin-top:18px;">Quadro "procura-se" <span class="muted">(pedidos de outros)</span></h3>
+    {% if orders %}
+    <table>
+      <thead><tr><th>Tipo</th><th>Criterio</th><th>Comprador</th></tr></thead>
+      <tbody>
+        {% for o in orders %}
+        <tr><td><span class="chip">{{ o.kind }}</span></td><td>{{ o.label }}</td><td class="muted">{{ o.buyer }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted" style="font-size:0.85em;">Tem um desses? Anuncie o item na aba Invent&aacute;rio (Vender) &mdash; cumpre o pedido na hora.</p>
+    {% else %}
+    <div class="card"><p class="muted">Nenhum pedido aberto de outros jogadores.</p></div>
+    {% endif %}
+  </div>
+
   <!-- ========================== COMPRAR MATERIAIS ======================== -->
   <div id="tab-mat" style="display:none;">
     <div class="card" style="margin-bottom:14px;">
@@ -182,25 +277,34 @@
 {% block scripts %}
 <script>
 function mkTab(which) {
-  ['buscar', 'vendas', 'mat'].forEach(function (t) {
+  ['buscar', 'pedidos', 'vendas', 'mat'].forEach(function (t) {
     document.getElementById('tab-' + t).style.display = (t === which) ? '' : 'none';
     document.getElementById('tab-' + t + '-btn').className = (t === which) ? 'btn btn-primary' : 'btn';
   });
 }
+function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
 function mkFilter() {
-  var name = (document.getElementById('f-name').value || '').toLowerCase();
-  var tier = document.getElementById('f-tier').value;
-  var elem = document.getElementById('f-elem').value;
-  var type = document.getElementById('f-type').value;
-  var slot = document.getElementById('f-slot').value;
-  var rows = document.querySelectorAll('#offers-table tbody tr');
-  var shown = 0;
+  var name = val('f-name').toLowerCase(), tier = val('f-tier'), type = val('f-type'), slot = val('f-slot');
+  var els = [val('f-elem'), val('f-elem2'), val('f-elem3')].filter(Boolean);
+  var bonus = parseInt(val('f-bonus') || '0', 10), s2 = val('f-s2'), s3 = val('f-s3');
+  var elemActive = els.length > 0, enchActive = (bonus || s2 || s3);
+  var rows = document.querySelectorAll('#offers-table tbody tr'), shown = 0;
   rows.forEach(function (r) {
+    var isEnch = r.dataset.type === 'Encantado';
+    var rowEls = (r.dataset.elements || '').split(',');
     var ok = (!name || r.dataset.name.indexOf(name) >= 0)
           && (!tier || r.dataset.tier === tier)
-          && (!elem || r.dataset.elem === elem)
           && (!type || r.dataset.type === type)
           && (!slot || r.dataset.slot === slot);
+    if (ok && elemActive) {   // filtro de elementos -> manuf/material (encantado e ignorado: esconde)
+      ok = !isEnch && els.every(function (e) { return rowEls.indexOf(e) >= 0; });
+    }
+    if (ok && enchActive) {   // filtros de encanto -> so encantado
+      ok = isEnch
+        && (!bonus || parseInt(r.dataset.bonus || '0', 10) >= bonus)
+        && (!s2 || r.dataset.s2type === s2)
+        && (!s3 || r.dataset.s3elem === s3);
+    }
     r.style.display = ok ? '' : 'none';
     if (ok) shown++;
   });
@@ -208,12 +312,15 @@ function mkFilter() {
   document.getElementById('buscar-empty').style.display = shown ? 'none' : '';
 }
 function mkClear() {
-  document.getElementById('f-name').value = '';
-  document.getElementById('f-tier').value = '';
-  document.getElementById('f-elem').value = '';
-  document.getElementById('f-type').value = '';
-  document.getElementById('f-slot').value = '';
+  ['f-name','f-tier','f-elem','f-elem2','f-elem3','f-type','f-slot','f-bonus','f-s2','f-s3']
+    .forEach(function (id) { var e = document.getElementById(id); if (e) e.value = ''; });
   mkFilter();
+}
+function poKind() {
+  var k = val('po-kind');
+  var m = document.getElementById('po-manuf'), e = document.getElementById('po-ench');
+  if (m) m.style.display = (k === 'manufaturado') ? '' : 'none';
+  if (e) e.style.display = (k === 'encantado') ? '' : 'none';
 }
 function mkProf() {
   var profSel = document.getElementById('m-prof');
@@ -234,6 +341,7 @@ function mkProf() {
 document.addEventListener('DOMContentLoaded', function () {
   if (document.getElementById('offers-table')) mkFilter();
   mkProf();
+  poKind();
 });
 </script>
 {% endblock %}

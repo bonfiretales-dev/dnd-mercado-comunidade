@@ -37,7 +37,7 @@ ELEMENT_SPELLS = {
     "Veneno":    {0: "Poison Spray", 1: "Ray of Sickness", 2: "Protection from Poison", 3: "Stinking Cloud", 4: "Sickening Radiance", 5: "Cloudkill"},
     "Necrotico": {0: "Chill Touch", 1: "Inflict Wounds", 2: "Wither and Bloom", 3: "Vampiric Touch", 4: "Blight", 5: "Enervation"},
     "Radiante":  {0: "Sacred Flame", 1: "Guiding Bolt", 2: "Moonbeam", 3: "Spirit Guardians", 4: "Guardian of Faith", 5: "Wall of Light"},
-    "Psiquico":  {0: "Mind Sliver", 1: "Dissonant Whispers", 2: "Tasha's Mind Whip", 3: "Intellect Fortress", 4: "Raulothim's Psychic Lance", 5: "Synaptic Static"},
+    "Psiquico":  {0: "Mind Sliver", 1: "Dissonant Whispers", 2: "Hold Person", 3: "Intellect Fortress", 4: "Raulothim's Psychic Lance", 5: "Synaptic Static"},
     "Energia":   {0: "Sorcerous Burst", 1: "Magic Missile", 2: "Spiritual Weapon", 3: "Counterspell", 4: "Otiluke's Resilient Sphere", 5: "Bigby's Hand"},
 }
 
@@ -53,10 +53,10 @@ DEFENSIVE_EFFECTS = {
 }
 
 # efeito especial de SLOT 2 por ELEMENTO (alem de dados/resistencia).
-# Evasao de Magia: so para o elemento Energia, SO em armadura, item tier 4+, 4 pontos.
+# Evasao de Magia: so para o elemento Energia, SO em armadura, item tier 2+, 4 pontos (armadura mizium).
 SLOT2_SPECIAL = {
     "Energia": {
-        "key": "evasion", "name": "Evasao de Magia", "tier": 3, "pts": 4,
+        "key": "evasion", "name": "Evasao de Magia", "tier": 2, "pts": 4,
         "kinds": ("armadura",),
         "desc": "Ao falhar salvaguarda de Forca ou Constituicao contra magia, voce "
                 "sofre apenas metade do efeito.",

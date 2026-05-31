@@ -445,6 +445,7 @@ def encantar_select(key):
     return render_template(
         "work/enchant_select.html",
         char=char, prof=prof, item=item, kind=kind, tier=tier, is_ammo=is_ammo,
+        focus_kinds=enchant_rules.FOCUS_KINDS,
         elements=elements, spells=spells, slayer_options=slayer_options, slayer_dice=slayer_dice,
         allow=allow, defensives=defensives,
         evasion=evasion, evasion_possible=evasion_possible,

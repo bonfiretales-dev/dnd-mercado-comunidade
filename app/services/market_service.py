@@ -12,8 +12,10 @@ Modelo do slice:
   - Comprar (manual `buy_listing` ou `quick_buy` FIFO) liquida a oferta:
     transfere gold, entrega o bem e registra uma Transaction.
 """
+import json
 from app.extensions import db
-from app.models import Character, Item, Material, MarketListing, Transaction, Recipe, Element
+from app.models import (Character, Item, Material, MarketListing, Transaction, Recipe, Element,
+                        BuyOrder, BaseTemplate)
 from app.services import inventory
 
 
@@ -50,6 +52,38 @@ def good_attrs(listing_type, ref_id):
     if obj is None:
         return None, "Normal"
     return obj.tier, (obj.element.name if obj.element else "Normal")
+
+
+def item_elements(item):
+    """Array de elementos (distintos, nao-Normal) dos 3 materiais do item — p/ filtro/pedido."""
+    out = []
+    for mat in (item.neutral_material, item.specific_material, item.reagent_material):
+        en = mat.element.name if (mat and mat.element) else None
+        if en and en.lower() != "normal" and en not in out:
+            out.append(en)
+    return out
+
+
+def item_enchant_slots(item):
+    """{bonus, slot2:{tipo,element}|None, slot3:{element,circle}|None} do encanto, p/ casar/filtrar."""
+    if not item or not item.enchant_json:
+        return {}
+    try:
+        d = json.loads(item.enchant_json)
+    except (ValueError, TypeError):
+        return {}
+    slot2 = None
+    if d.get("dice"):
+        slot2 = {"tipo": "dado", "element": d.get("dice_element")}
+    elif d.get("resist"):
+        slot2 = {"tipo": "resist", "element": d.get("resist_element")}
+    elif d.get("evasion"):
+        slot2 = {"tipo": "evasao", "element": "Energia"}
+    slot3 = None
+    if d.get("spell_circle") is not None and d.get("spell_element"):
+        slot3 = {"element": d.get("spell_element"), "circle": int(d.get("spell_circle"))}
+    return {"bonus": int(d.get("bonus") or 0), "defensive": d.get("defensive"),
+            "slot2": slot2, "slot3": slot3}
 
 
 def _active_item_listing(item_id):
@@ -203,6 +237,8 @@ def _decorate(lst):
         "slot": "",                 # slot de corpo (so itens); material fica vazio
         "made_of": [],
         "enchant": None,
+        "elements": [],             # array de elementos (manufaturado) p/ filtro/pedido
+        "enchant_slots": {},        # {bonus, slot2, slot3} (encantado) p/ filtro/pedido
     }
     if lst.listing_type == "item":
         item = db.session.get(Item, lst.ref_id)
@@ -211,9 +247,11 @@ def _decorate(lst):
             if item.status == "encantado":
                 d["type_label"] = "Encantado"
                 d["enchant"] = item.enchant_summary()
+                d["enchant_slots"] = item_enchant_slots(item)
             else:
                 d["type_label"] = "Manufaturado"
                 d["made_of"] = item.made_of()
+                d["elements"] = item_elements(item)
     # texto pesquisavel: nome + tipo + materiais (manufaturado) ou encantos (encantado)
     parts = [d["name"], d["type_label"]]
     parts += [m["name"] for m in d["made_of"]]
@@ -329,3 +367,138 @@ def plan_buy_materials(buyer, profession_id, base_kind, tier, elements=None):
         bought[role] += take
     db.session.commit()
     return {"needs": needs, "bought": bought, "spent": spent}
+
+
+# ============================ PEDIDOS DE COMPRA ============================ #
+# "Procura-se": o comprador registra um pedido (SEM escrow). Quando alguem ANUNCIA um item
+# compativel, o pedido aberto mais antigo casa e a venda acontece na hora (try_automatch).
+def create_order(buyer, order_kind, base_template_id, tier, criteria):
+    """Cria um pedido. `criteria`: manufaturado {"elements":[...]}; encantado
+    {"bonus":N, "slot2":{...}, "slot3":{...}} (partes ausentes = qualquer)."""
+    if order_kind not in ("manufaturado", "encantado"):
+        raise MarketError("Tipo de pedido invalido.")
+    criteria = criteria or {}
+    if order_kind == "manufaturado" and not (base_template_id or criteria.get("elements")):
+        raise MarketError("Diga ao menos o tipo do item ou um elemento.")
+    if order_kind == "encantado" and not (criteria.get("bonus") or criteria.get("slot2") or criteria.get("slot3")):
+        raise MarketError("Diga ao menos um efeito (bonus, slot 2 ou magia).")
+    order = BuyOrder(buyer_character_id=buyer.id, order_kind=order_kind,
+                     base_template_id=base_template_id or None, tier=tier or None,
+                     criteria_json=json.dumps(criteria), status="aberto")
+    db.session.add(order)
+    db.session.commit()
+    return order
+
+
+def cancel_order(buyer, order_id):
+    order = db.session.get(BuyOrder, order_id)
+    if order is None or order.buyer_character_id != buyer.id:
+        raise MarketError("Pedido nao encontrado.")
+    if order.status != "aberto":
+        raise MarketError("Esse pedido ja foi encerrado.")
+    order.status = "cancelado"
+    db.session.commit()
+    return order
+
+
+def order_matches(order, item):
+    """O item anunciado satisfaz o pedido? (manufaturado: tipo+tier+elementos subconjunto;
+    encantado: tipo+tier + bonus>= + slot2/slot3)."""
+    if order is None or order.status != "aberto" or item is None:
+        return False
+    if order.base_template_id and item.base_template_id != order.base_template_id:
+        return False
+    if order.tier and item.tier != order.tier:
+        return False
+    try:
+        crit = json.loads(order.criteria_json or "{}")
+    except (ValueError, TypeError):
+        crit = {}
+    if order.order_kind == "manufaturado":
+        return item.status == "cru" and set(crit.get("elements") or []).issubset(set(item_elements(item)))
+    if item.status != "encantado":
+        return False
+    sl = item_enchant_slots(item)
+    if crit.get("bonus") and sl.get("bonus", 0) < int(crit["bonus"]):
+        return False
+    c2 = crit.get("slot2")
+    if c2:
+        s2 = sl.get("slot2")
+        if not s2 or s2.get("tipo") != c2.get("tipo"):
+            return False
+        if c2.get("element") and s2.get("element") != c2.get("element"):
+            return False
+    c3 = crit.get("slot3")
+    if c3:
+        s3 = sl.get("slot3")
+        if not s3:
+            return False
+        if c3.get("element") and s3.get("element") != c3.get("element"):
+            return False
+        if c3.get("circle") and s3.get("circle", -1) < int(c3["circle"]):
+            return False
+    return True
+
+
+def try_automatch(listing):
+    """Anuncio de item -> cumpre o pedido aberto mais antigo compativel (outro char, com gold).
+    Reusa `_settle`. Devolve {buyer, total, order_id} ou None."""
+    if listing is None or listing.listing_type != "item" or listing.status != "ativo":
+        return None
+    item = db.session.get(Item, listing.ref_id)
+    if item is None:
+        return None
+    for o in BuyOrder.query.filter_by(status="aberto").order_by(BuyOrder.created_at.asc()).all():
+        if o.buyer_character_id == listing.seller_character_id or not order_matches(o, item):
+            continue
+        buyer = db.session.get(Character, o.buyer_character_id)
+        if buyer is None or buyer.gold < listing.unit_price * listing.quantity:
+            continue   # sem gold -> pula; pedido segue aberto, item vira oferta normal
+        o.status = "cumprido"
+        total = _settle(buyer, listing)   # gold/item/Transaction + commit (inclui o status do pedido)
+        return {"buyer": buyer.name, "total": total, "order_id": o.id}
+    return None
+
+
+def _order_label(order):
+    """Texto curto do criterio do pedido, p/ a tela."""
+    base = order.base_template.name if order.base_template else "qualquer tipo"
+    tier = f" T{order.tier}" if order.tier else ""
+    try:
+        crit = json.loads(order.criteria_json or "{}")
+    except (ValueError, TypeError):
+        crit = {}
+    if order.order_kind == "manufaturado":
+        els = ", ".join(crit.get("elements") or []) or "qualquer elemento"
+        return f"{base}{tier} — {els}"
+    parts = []
+    if crit.get("bonus"):
+        parts.append(f"+{crit['bonus']}+")
+    if crit.get("slot2"):
+        s2 = crit["slot2"]
+        parts.append(s2.get("tipo", "?") + (f" {s2['element']}" if s2.get("element") else ""))
+    if crit.get("slot3"):
+        s3 = crit["slot3"]
+        parts.append("magia" + (f" {s3['element']}" if s3.get("element") else "")
+                     + (f" {s3['circle']}o+" if s3.get("circle") else ""))
+    return f"{base}{tier} — " + (", ".join(parts) or "qualquer encanto")
+
+
+def _decorate_order(order):
+    return {"order": order, "kind": order.order_kind,
+            "buyer": order.buyer.name if order.buyer else "?", "label": _order_label(order)}
+
+
+def list_orders(exclude_character_id=None):
+    """Pedidos abertos de OUTROS (quadro 'procura-se')."""
+    q = BuyOrder.query.filter_by(status="aberto")
+    if exclude_character_id is not None:
+        q = q.filter(BuyOrder.buyer_character_id != exclude_character_id)
+    return [_decorate_order(o) for o in q.order_by(BuyOrder.created_at.asc()).all()]
+
+
+def my_orders(character_id):
+    """Pedidos abertos do proprio personagem."""
+    rows = (BuyOrder.query.filter_by(buyer_character_id=character_id, status="aberto")
+            .order_by(BuyOrder.created_at.desc()).all())
+    return [_decorate_order(o) for o in rows]

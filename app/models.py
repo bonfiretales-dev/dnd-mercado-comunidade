@@ -339,10 +339,15 @@ class Item(db.Model):
             d = _json.loads(self.enchant_json)
         except (ValueError, TypeError):
             return None
-        from app.services import enchant_data
+        from app.services import enchant_data, enchant_rules
         lines = []
         if d.get("bonus"):
-            blabel = "acerto e dano" if self.base_type in ("arma", "municao", "flecha") else "CA"
+            if self.base_type in ("arma", "municao", "flecha"):
+                blabel = "acerto e dano"
+            elif self.base_type in enchant_rules.FOCUS_KINDS:
+                blabel = "ataque magico e CD"
+            else:
+                blabel = "CA"
             lines.append(f"+{d['bonus']} de {blabel}")
         if d.get("slayer"):
             n = d.get("slayer_dice") or 1
@@ -361,9 +366,9 @@ class Item(db.Model):
             lines.append("Evasao de Magia")
         circle = d.get("spell_circle")
         if circle is not None and d.get("spell_element"):
-            sp = enchant_data.spell_for(d["spell_element"])
+            sp = enchant_data.enchant_spell(d["spell_element"], int(circle))   # nome REAL (magia por tematica)
             if sp:
-                lines.append(f"{sp[0]} ({d['spell_element']}, "
+                lines.append(f"{sp} ({d['spell_element']}, "
                              f"{enchant_data.CIRCLE_LABEL.get(int(circle), '?')})")
         return {"lines": lines, "attunement": d.get("attunement"),
                 "points": d.get("points", 0), "flavor": d.get("flavor", ""),
@@ -408,6 +413,25 @@ class MarketListing(db.Model):
     status = db.Column(db.String(20), default="ativo")           # ativo|vendido|cancelado
 
     seller = db.relationship("Character", foreign_keys=[seller_character_id])
+
+
+class BuyOrder(db.Model):
+    """Pedido de compra ('procura-se'): um comprador quer um item que o mercado ainda nao tem.
+    Sem escrow; cumprido por AUTO-MATCH quando alguem anuncia um item compativel (o mais antigo casa)."""
+    __tablename__ = "buy_orders"
+    id = db.Column(db.Integer, primary_key=True)
+    buyer_character_id = db.Column(db.Integer, db.ForeignKey("characters.id"), nullable=False)
+    order_kind = db.Column(db.String(20), nullable=False)          # manufaturado|encantado
+    base_template_id = db.Column(db.Integer, db.ForeignKey("base_templates.id"))  # tipo do item (nullable)
+    tier = db.Column(db.Integer)                                   # tier desejado (nullable)
+    # manufaturado: {"elements": [...]} (subconjunto, qualquer ordem)
+    # encantado:    {"bonus": N|null, "slot2": {...}|null, "slot3": {...}|null}
+    criteria_json = db.Column(db.Text)
+    status = db.Column(db.String(20), default="aberto")            # aberto|cumprido|cancelado
+    created_at = db.Column(db.DateTime, default=utcnow, index=True)
+
+    buyer = db.relationship("Character", foreign_keys=[buyer_character_id])
+    base_template = db.relationship("BaseTemplate")
 
 
 class Transaction(db.Model):

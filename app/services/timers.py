@@ -498,8 +498,8 @@ def start_enchant(character, item, choices, attunement, profession):
     # adjetivo elemental (o tipo vem da "Matadora de", nao de um encanto).
     if is_ammo:
         name_element = None
-    elif kind == "arma" and s2["dice_element"]:
-        name_element = s2["dice_element"]                 # arma: o dano elemental nomeia a lamina
+    elif (kind == "arma" or kind in enchant_rules.FOCUS_KINDS) and s2["dice_element"]:
+        name_element = s2["dice_element"]                 # arma/foco: o dano elemental nomeia a peca
     else:
         name_element = (spell_el or s2["resist_element"] or s2["dice_element"]
                         or (elements[0] if elements else None))

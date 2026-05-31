@@ -194,6 +194,23 @@ def debug_grant_materials():
     return redirect(url_for("settings.index"))
 
 
+@bp.route("/configuracoes/debug/gold", methods=["POST"])
+@login_required
+def debug_grant_gold():
+    # Ferramenta de teste: +90.000 de gold no personagem ativo (p/ testar mercado/forja/encanto).
+    if not current_app.config["DEBUG_TIMER"]:
+        flash("Disponivel apenas em modo debug.", "warning")
+        return redirect(url_for("settings.index"))
+    if not current_user.active_character_id:
+        flash("Selecione um personagem ativo.", "danger")
+        return redirect(url_for("settings.index"))
+    char = db.session.get(Character, current_user.active_character_id)
+    char.gold = (char.gold or 0) + 90_000
+    db.session.commit()
+    flash(f"+90.000 de gold para {char.name} (agora {char.gold}) (debug).", "info")
+    return redirect(url_for("settings.index"))
+
+
 @bp.route("/configuracoes/classes", methods=["POST"])
 @login_required
 def set_classes():
