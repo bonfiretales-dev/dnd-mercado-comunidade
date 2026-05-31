@@ -30,6 +30,12 @@
 
   {% if prof.category == "coleta" %}
   <h2>Materiais coletaveis</h2>
+  <p class="muted">Seu rank de coleta: <strong>{{ char_rank }}</strong> (nivel {{ char.level }})
+    &middot; score <strong>{{ craft_score }}</strong>
+    (maior de [{{ prof.attribute_list|join(', ') }}] + proficiencia).
+    Coletar um tier exige o <strong>rank pela gema</strong> (T1 Ametista nv5 &middot; T2 Topazio nv9
+    &middot; T3 Esmeralda nv13 &middot; T4 Ambar nv17 &middot; T5 Rubi nv20)
+    <strong>e</strong> o score minimo (T1 6 &middot; T2 8 &middot; T3 9 &middot; T4 11 &middot; T5 12).</p>
   {% if materials %}
     <table>
       <thead>
@@ -37,16 +43,21 @@
       </thead>
       <tbody>
         {% for mat in materials %}
-        <tr>
+        {% set block = collect_blocks.get(mat.id) %}
+        <tr{% if block %} style="opacity:.5"{% endif %}>
           <td>{{ mat.name }}</td>
           <td>{% if mat.element %}<span class="elem-tag">{{ mat.element.name }}</span>{% else %}&mdash;{% endif %}</td>
           <td><span class="rarity-{{ (mat.rarity or '')|replace(' ', '-') }}">{{ mat.rarity or '&mdash;'|safe }}</span></td>
           <td>{{ mat.tier or '&mdash;'|safe }}</td>
           <td>
+            {% if block %}
+              <span class="chip" title="{{ block }}">&#128274; {{ block }}</span>
+            {% else %}
             <form method="post" action="{{ url_for('work.coletar', key=prof.key) }}">
               <input type="hidden" name="material_id" value="{{ mat.id }}">
               <button class="btn btn-sm btn-primary" {% if active_job or not learned %}disabled{% endif %}>Coletar</button>
             </form>
+            {% endif %}
           </td>
         </tr>
         {% endfor %}
@@ -96,7 +107,7 @@
   <p class="muted">Seu <strong>score de craft</strong> aqui = <strong>{{ craft_score }}</strong>
     (maior de [{{ prof.attribute_list|join(', ') }}] + proficiencia, &times;2 com expertise). Liberados:
     {% for t in unlocked_tiers %}T{{ t }}{% if tier_discounts[t] %} (&minus;{{ tier_discounts[t] }}%){% endif %}{% if not loop.last %} &middot; {% endif %}{% endfor %}.
-    <span class="muted">(T2 exige 6, T3 8, T4 9, T5 11, T6 12; desconto = 10%/ponto acima, ate 30%.)</span></p>
+    <span class="muted">(T1 exige 6, T2 8, T3 9, T4 11, T5 12 &mdash; nenhum tier e gratis; desconto = 10%/ponto acima, ate 30%.)</span></p>
   {% for k in bases|map(attribute="kind")|unique|list %}
     {% set group = bases|selectattr("kind", "equalto", k)|list %}
     {% if group %}

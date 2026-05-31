@@ -9,8 +9,10 @@ O Escriba usa o tier do COMPONENTE (scribe.CIRCLE_MAT_TIER[circulo]); o encanto 
 """
 from app.services import scribe   # CIRCLE_MAT_TIER (Escriba usa o tier do componente)
 
-# Soma minima (atributo + proficiencia) p/ LIBERAR a receita de cada tier. T1 = todos (0).
-TIER_THRESHOLD = {1: 0, 2: 6, 3: 8, 4: 9, 5: 11, 6: 12}
+# Soma minima (atributo + proficiencia) p/ LIBERAR a receita de cada tier, da aba
+# "Tabela de Calculo de Desconto" da planilha. NAO existe "comum"/tier gratis: o piso e
+# T1 = incomum menor (exige 6). T1..T5 = incomum menor / maior / raro menor / maior / muito raro menor.
+TIER_THRESHOLD = {1: 6, 2: 8, 3: 9, 4: 11, 5: 12}
 MAX_DISCOUNT_STEPS = 3   # ate 3 pontos acima do threshold -> ate 30%
 
 
@@ -36,8 +38,8 @@ def craft_score(character, profession):
 def effective_tier(kind, tier):
     """Tier (1-6) usado no gate/desconto. Pergaminho usa o tier do COMPONENTE (CIRCLE_MAT_TIER)."""
     if kind == "pergaminho":
-        return scribe.CIRCLE_MAT_TIER.get(tier, 6)
-    return max(1, min(int(tier or 1), 6))
+        return scribe.CIRCLE_MAT_TIER.get(tier, 5)
+    return max(1, min(int(tier or 1), 5))
 
 
 def tier_unlocked(score, eff_tier):
@@ -63,5 +65,5 @@ def discounted(base_insumo, score, eff_tier):
 
 
 def unlocked_tiers(score):
-    """Tiers 1-6 liberados pelo score (p/ a dropdown de forja)."""
-    return [t for t in (1, 2, 3, 4, 5, 6) if tier_unlocked(score, t)]
+    """Tiers 1-5 liberados pelo score (p/ a dropdown de forja)."""
+    return [t for t in (1, 2, 3, 4, 5) if tier_unlocked(score, t)]

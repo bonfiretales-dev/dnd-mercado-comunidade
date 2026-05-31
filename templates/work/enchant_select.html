@@ -25,7 +25,7 @@
       Valor do encantado: <span class="gold">{{ sale_value }}</span>
     </p>
     {% if enchant_locked %}<p class="muted" style="color:var(--red)">Tier {{ tier }} travado: requer
-      Inteligencia + proficiencia &ge; {{ {2:6,3:8,4:9,5:11,6:12}.get(tier, 0) }} p/ encantar este item.</p>{% endif %}
+      atributo + proficiencia &ge; {{ {1:6,2:8,3:9,4:11,5:12}.get(tier, 0) }} p/ encantar este item.</p>{% endif %}
     {% if is_ammo %}
     <p class="muted" style="margin:8px 0;">Encanta o <strong>lote inteiro de {{ item.quantity }}</strong> &mdash;
       o bonus vale em todas. So o bonus de arma (sem teto de pontos).</p>

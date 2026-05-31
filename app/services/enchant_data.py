@@ -25,7 +25,7 @@ ELEMENT_SPELL = {
 # trouxerem anel/bota/capa/luvas/tatuagem, basta declarar os 'kinds' do efeito.
 DEFENSIVE_EFFECTS = {
     "crit": {
-        "name": "Imunidade a Critico", "tier": 2, "pts": 6,
+        "name": "Imunidade a Critico", "tier": 1, "pts": 6,
         "kinds": ("armadura", "escudo"),
         "desc": "Acertos criticos contra voce viram acertos normais.",
     },
@@ -35,7 +35,7 @@ DEFENSIVE_EFFECTS = {
 # Evasao de Magia: so para o elemento Energia, SO em armadura, item tier 4+, 4 pontos.
 SLOT2_SPECIAL = {
     "Energia": {
-        "key": "evasion", "name": "Evasao de Magia", "tier": 4, "pts": 4,
+        "key": "evasion", "name": "Evasao de Magia", "tier": 3, "pts": 4,
         "kinds": ("armadura",),
         "desc": "Ao falhar salvaguarda de Forca ou Constituicao contra magia, voce "
                 "sofre apenas metade do efeito.",

@@ -23,8 +23,9 @@ SCHOOL_ELEMENT = {
 SCHOOL_BY_ELEMENT = {el: sch for sch, el in SCHOOL_ELEMENT.items()}
 
 # Tier dos COMPONENTES (Energia + elemento) HARDCODADO por circulo do pergaminho (o jogador nao
-# escolhe o tier). Regra do usuario: T2->circulos 1-4, T3->5-6, T4->7, T5->8, T6->9 (T1 = cantrip).
-CIRCLE_MAT_TIER = {1: 2, 2: 2, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 5, 9: 6}
+# escolhe o tier). Escala de material = 5 tiers (sem comum): T1->circulos 1-4, T2->5-6, T3->7,
+# T4->8, T5->9 (cantrip nao vira pergaminho).
+CIRCLE_MAT_TIER = {1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 2, 7: 3, 8: 4, 9: 5}
 SCHOOL_PT = {
     "Evocation": "Evocacao", "Transmutation": "Transmutacao", "Necromancy": "Necromancia",
     "Abjuration": "Abjuracao", "Conjuration": "Conjuracao", "Divination": "Adivinhacao",

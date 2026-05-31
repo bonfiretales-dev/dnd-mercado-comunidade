@@ -26,37 +26,39 @@ PT_EVASION = 4
 PT_SPELL = {0: 2, 1: 3, 2: 6, 3: 10, 4: 14, 5: 20}
 PT_ATTUNE = 2
 
+# 5 tiers (sem comum): os EFEITOS descem um degrau (o que era do comum sai); incomum menor herda
+# o teto que antes era do incomum.
 POINTS_CEILING = {
-    1: (2, 4), 2: (4, 6), 3: (6, 8), 4: (10, 12), 5: (14, 16), 6: (24, 28),
+    1: (4, 6), 2: (6, 8), 3: (10, 12), 4: (14, 16), 5: (24, 28),
 }
 
-ENCHANT_COST = {  # aba "Encantadores" do Crafting.xlsx; T6 EXTRAPOLADO
+ENCHANT_COST = {  # aba "Encantadores" do Crafting.xlsx (T1=incomum menor .. T5=muito raro menor)
     1: (80, 1000), 2: (260, 2000), 3: (670, 4000),
-    4: (2170, 9000), 5: (2960, 12000), 6: (3500, 16000),
+    4: (2170, 9000), 5: (2960, 12000),
 }
 # Lucro do encanto por tier (Valor de venda - Materiais - Insumos da aba Encantadores). Igual ao
 # lucro do forjado e da municao -> regra de 3 1:1: o encanto de municao/flecha SOMA este lucro ao
 # lote base (em vez de substituir pelo valor de uma arma). lote +N = base + insumos + lucro.
-ENCHANT_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000, 6: 1200}
+ENCHANT_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000}
 
 RARITY_NAME = {
-    1: "Comum", 2: "Incomum", 3: "Raro Menor", 4: "Raro Maior",
-    5: "Muito Raro Menor", 6: "Lendario Menor",
+    1: "Incomum Menor", 2: "Incomum Maior", 3: "Raro Menor",
+    4: "Raro Maior", 5: "Muito Raro Menor",
 }
 
 WEARABLE_KINDS = ("armadura", "escudo")
 AMMO_KINDS = ("municao", "flecha")   # municao/flecha: encanto SO de bonus de arma (+1/+2/+3), em lote
-SPELL_CIRCLE = {1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5}  # tier -> maior circulo (0 = truque)
-# bonus de municao por tier (aba "Encantamento", secao Municao): +1@T1, +2@T3, +3@T5 (cumulativo)
-AMMO_MAX_BONUS = {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}
+SPELL_CIRCLE = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}  # tier -> maior circulo (incomum menor = 1o)
+# bonus de municao por tier (aba "Encantamento", secao Municao), descido um degrau com a escada.
+AMMO_MAX_BONUS = {1: 1, 2: 2, 3: 2, 4: 3, 5: 3}
 
 
 def enchant_cost(tier):
-    return ENCHANT_COST.get(max(1, min(6, tier or 1)), ENCHANT_COST[1])
+    return ENCHANT_COST.get(max(1, min(5, tier or 1)), ENCHANT_COST[1])
 
 
 def ceiling(tier, attunement):
-    no_slot, with_slot = POINTS_CEILING.get(max(1, min(6, tier or 1)), (2, 4))
+    no_slot, with_slot = POINTS_CEILING.get(max(1, min(5, tier or 1)), (4, 6))
     return with_slot if attunement else no_slot
 
 
@@ -104,14 +106,14 @@ def evasion_possible(kind, tier, elements):
     """Evasao de Magia disponivel? So armadura, com Energia entre os elementos, tier 4+."""
     sp = enchant_data.SLOT2_SPECIAL.get("Energia")
     return (bool(sp) and kind in sp["kinds"]
-            and max(1, min(6, tier or 1)) >= sp["tier"]
+            and max(1, min(5, tier or 1)) >= sp["tier"]
             and "Energia" in (elements or []))
 
 
 def allowed(kind, tier):
     """Tetos por slot p/ (kind, tier). Os ELEMENTOS sao tratados pela camada de opcoes
     (cada opcao ja embute o elemento); aqui so vem os limites numericos/booleanos."""
-    t = max(1, min(6, tier or 1))
+    t = max(1, min(5, tier or 1))
     spell_circle = SPELL_CIRCLE[t]
     if kind in AMMO_KINDS:
         # municao/flecha: so o bonus de arma (lote). Sem dados/magia (a municao nao tem elemento);
@@ -119,15 +121,15 @@ def allowed(kind, tier):
         return {"max_bonus": AMMO_MAX_BONUS[t], "max_dice": 0, "resist": False,
                 "spell": False, "max_circle": -1, "defensives": []}
     if kind == "arma":
-        dice = {1: 0, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}[t]
-        return {"max_bonus": {1: 0, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3}[t],
+        dice = {1: 1, 2: 2, 3: 2, 4: 3, 5: 3}[t]
+        return {"max_bonus": {1: 1, 2: 2, 3: 2, 4: 3, 5: 3}[t],
                 "max_dice": dice, "resist": False,
                 "spell": True, "max_circle": spell_circle, "defensives": []}
-    max_bonus = ({1: 0, 2: 1, 3: 1, 4: 2, 5: 3, 6: 3}[t] if kind == "escudo"
-                 else {1: 0, 2: 0, 3: 1, 4: 1, 5: 2, 6: 3}[t])
+    max_bonus = ({1: 1, 2: 1, 3: 2, 4: 3, 5: 3}[t] if kind == "escudo"
+                 else {1: 0, 2: 1, 3: 1, 4: 2, 5: 3}[t])
     defensives = [k for k, d in enchant_data.DEFENSIVE_EFFECTS.items()
                   if t >= d["tier"] and kind in d.get("kinds", WEARABLE_KINDS)]
-    return {"max_bonus": max_bonus, "max_dice": 0, "resist": t >= 3,
+    return {"max_bonus": max_bonus, "max_dice": 0, "resist": t >= 2,
             "spell": True, "max_circle": spell_circle, "defensives": defensives}
 
 

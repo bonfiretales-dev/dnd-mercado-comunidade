@@ -58,7 +58,12 @@ def _ensure_user(login, password, char_name, prof_key, gold):
     db.session.add(user)
     db.session.flush()  # garante user.id
 
-    char = Character(user_id=user.id, name=char_name, gold=gold)
+    # nivel 11 (rank Topazio: coleta T1-T2) + atributos/proficiencia modestos p/ a conta funcionar
+    # com a trava nova (sem comum, T1 exige score 6): score = 6 + 3 = 9 -> craft/coleta T1-T2(-T3).
+    char = Character(user_id=user.id, name=char_name, gold=gold, level=11)
+    for _a in ("forca", "destreza", "constituicao", "inteligencia", "sabedoria", "carisma"):
+        setattr(char, _a, 6)
+    char.proficiencia = 3
     db.session.add(char)
     db.session.flush()  # garante char.id
     user.active_character_id = char.id

@@ -17,7 +17,7 @@ from app.services import timers, enchant_rules, enchant_data, scribe, crafting
 FORGE_SPLIT = {"arma": (8, 6, 6), "armadura": (10, 5, 5), "escudo": (9, 6, 5),
                "mascara": (4, 2, 2), "chapeu": (4, 2, 2), "luvas": (4, 2, 2),
                "botas": (4, 2, 2), "cinto": (4, 2, 2), "bracadeira": (4, 2, 2)}
-FORGE_TIERS = [1, 2, 3, 4, 5, 6]
+FORGE_TIERS = [1, 2, 3, 4, 5]
 
 bp = Blueprint("work", __name__)
 
@@ -64,12 +64,14 @@ def profession(key):
     unlocked_tiers = crafting.unlocked_tiers(craft_score)
     tier_discounts = {t: crafting.discount_pct(craft_score, t) for t in FORGE_TIERS}
 
-    # materiais coletaveis desta profissao (apenas profissoes de coleta)
-    materials = []
+    # materiais coletaveis desta profissao (apenas profissoes de coleta) + trava por tier
+    # (nivel/rank + score). collect_blocks[material_id] = None (libera) ou razao do bloqueio.
+    materials, collect_blocks = [], {}
     if prof.category == "coleta":
         materials = (Material.query
                      .filter_by(source_profession=prof.key)
                      .order_by(Material.tier, Material.name).all())
+        collect_blocks = {m.id: timers.collect_tier_block(char, prof, m.tier or 1) for m in materials}
 
     # bases forjaveis + estoque por (papel, tier) — apenas artesaos
     bases, forge_stock = [], {}
@@ -115,6 +117,8 @@ def profession(key):
         bases=bases, forge_stock=forge_stock, cru_items=cru_items,
         forge_split=FORGE_SPLIT, forge_tiers=FORGE_TIERS,
         craft_score=craft_score, unlocked_tiers=unlocked_tiers, tier_discounts=tier_discounts,
+        collect_blocks=collect_blocks,
+        char_rank=timers.RANK_NAMES.get(timers.rank_from_level(char.level), "sem rank"),
     )
 
 
@@ -174,7 +178,8 @@ def _owned_by_role(character_id, role, tier, source=None, exclude=None):
                  CharacterInventory.quantity > 0,
                  Material.role == role, Material.tier == tier))
     if source:
-        q = q.filter(Material.source_profession == source)
+        srcs = {source} if isinstance(source, str) else set(source)
+        q = q.filter(Material.source_profession.in_(srcs))
     if exclude:
         q = q.filter(~Material.source_profession.in_(exclude))
     rows = q.order_by(Material.name).all()
@@ -228,7 +233,13 @@ def forjar_select(key):
         "reagente": recipe.reagent_material.source_profession if recipe.reagent_material else None,
     }
     forbidden = timers.FORBIDDEN_SOURCES.get(prof.key)   # denylist (ex.: Alfaiate sem minerador)
-    options = {role: _owned_by_role(char.id, role, tier, src_by_role[role], forbidden) for role in needs}
+    # fontes EXTRA por papel (ex.: Ferreiro tambem usa madeira/lenhador no especifico)
+    extra_by_role = timers.EXTRA_SOURCES.get(prof.key, {})
+    options = {}
+    for role in needs:
+        base_src = src_by_role[role]
+        srcs = ({base_src} | extra_by_role.get(role, set())) if base_src else None
+        options[role] = _owned_by_role(char.id, role, tier, srcs, forbidden)
 
     return render_template(
         "work/forge_select.html", char=char, prof=prof, base=base, tier=tier,

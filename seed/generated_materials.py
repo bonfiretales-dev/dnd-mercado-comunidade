@@ -2,7 +2,7 @@
 
 A planilha-fonte so cobre alguns elementos em alguns tiers (Necrotico, Radiante e
 Normal tinham cobertura cheia; os outros tinham 33 buracos). Para que TODO elemento
-tenha pelo menos um material em CADA tier (1..6), curamos aqui 33 materiais novos.
+tenha pelo menos um material em CADA tier (1..5), curamos aqui materiais novos.
 
 Distribuicao da FONTE em rodizio metal -> madeira -> erva (minerador / lenhador /
 herbalista), espalhando os elementos entre as 3 profissoes de coleta: 11 de cada.
@@ -20,8 +20,8 @@ SOURCE_ROLE = {
     "erva":    ("especifico", "herbalista", "Erva"),
 }
 
-# raridade por tier (segue a convencao da planilha existente)
-TIER_RARITY = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
+# raridade por tier (escala de 5, sem comum/lendario)
+TIER_RARITY = {1: "Incomum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro"}
 
 # afinidade tematica (familia) por elemento — evita exibir "Eletrico · Eletrico"
 # no inventario e da um sabor de familia a cada material.
@@ -141,6 +141,9 @@ GENERATED = [
      "effect": "As petalas reluzem com uma luz arcana flutuante."},
 ]
 
+# Escala de 5 tiers (sem comum/lendario): descarta as entradas T6 (a escada perdeu o topo).
+GENERATED = [g for g in GENERATED if g["tier"] <= 5]
+
 
 def write_doc(path=None):
     """Gera o documento markdown dos materiais gerados (p/ a Wiki). Fonte: GENERATED."""
@@ -154,7 +157,7 @@ def write_doc(path=None):
         "# Materiais gerados (cobertura elemento x tier)",
         "",
         "Materiais tematicos criados para garantir **pelo menos um material por "
-        "elemento em cada tier** (1-6). A fonte alterna entre Metal (minerador), "
+        "elemento em cada tier** (1-5). A fonte alterna entre Metal (minerador), "
         "Madeira (lenhador) e Erva (herbalista). Cada um traz lore curta e um "
         "efeito visual/tematico. _Gerado automaticamente de `seed/generated_materials.py`._",
         "",

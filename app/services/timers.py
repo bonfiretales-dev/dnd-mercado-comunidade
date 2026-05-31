@@ -30,50 +30,70 @@ def _ensure_idle(character_id):
 
 
 # Quantidade coletada por (tier, rank), transcrita de Crafting.xlsx > "Extracao de Recursos".
-# rank 1..6 = Ametista..Diamante (vem do nivel do personagem). Ametista=20 e o piso de qualquer
-# tier; ranks maiores rendem mais e destravam tiers altos. T6 (Lendario) extrapolado do T5.
+# DIAGONAL: o tier T so e coletavel a partir do rank T (rank R = nivel do personagem; rende mais
+# em ranks maiores). 5 tiers (sem comum/T6). O rank 6 (Diamante, nivel 21) so aumenta o rendimento.
 COLLECT_QTY = {
     1: {1: 20, 2: 32, 3: 52, 4: 64, 5: 80, 6: 96},
-    2: {1: 20, 3: 32, 4: 40, 5: 50, 6: 60},
-    3: {1: 20, 4: 24, 5: 30, 6: 36},
-    4: {1: 20, 5: 25, 6: 30},
-    5: {1: 20, 6: 24},
-    6: {1: 20, 6: 24},  # extrapolado
+    2: {2: 20, 3: 32, 4: 40, 5: 50, 6: 60},
+    3: {3: 20, 4: 24, 5: 30, 6: 36},
+    4: {4: 20, 5: 25, 6: 30},
+    5: {5: 20, 6: 24},
 }
 RANK_NAMES = {1: "Ametista", 2: "Topazio", 3: "Esmeralda", 4: "Ambar", 5: "Rubi", 6: "Diamante"}
+# Nivel minimo de cada gema/rank (faixas do usuario). rank R libera coletar ate o tier R.
+RANK_MIN_LEVEL = {1: 5, 2: 9, 3: 13, 4: 17, 5: 20, 6: 21}
 
 
 def rank_from_level(level):
-    """Rank de coleta (1=Ametista .. 6=Diamante) pelo nivel do personagem.
-
-    Faixas alinhadas ao 'um slot de profissao a cada 5 niveis' (ajustaveis).
-    """
+    """Rank de coleta (1=Ametista 5-8 .. 6=Diamante 21+) pelo nivel. 0 abaixo do nivel 5
+    (sem profissao = sem coleta). Diamante (rank 6) so aumenta o rendimento (nao ha tier 6)."""
     level = level or 1
-    for threshold, rank in ((20, 6), (17, 5), (13, 4), (9, 3), (5, 2)):
-        if level >= threshold:
-            return rank
-    return 1
+    rank = 0
+    for r, minlvl in RANK_MIN_LEVEL.items():
+        if level >= minlvl:
+            rank = r
+    return rank
 
 
 def collection_yield(material, character=None):
-    """Quantos itens uma coleta rende, pela tabela da planilha: qty(tier, rank).
-
-    Rank vem do nivel (Ametista..Diamante). Celulas vazias usam o melhor rank
-    definido <= o seu (rendimento nao-decrescente; piso 20 = Ametista). E o "vem de monte".
-    """
+    """Quantos itens uma coleta rende: qty(tier, rank) da planilha ('vem de monte').
+    0 se o rank < tier (a trava ja barra antes; aqui o piso e 0, nao 20)."""
     tier = material.tier or 1
     rank = rank_from_level(character.level if character else 1)
-    row = COLLECT_QTY.get(tier, COLLECT_QTY[1])
-    qty = 20
+    row = COLLECT_QTY.get(tier, {})
+    qty = 0
     for r in range(1, rank + 1):
         if r in row:
             qty = row[r]
     return qty
 
 
+def collect_tier_block(character, profession, tier):
+    """None se o personagem pode coletar um material deste tier; senao a razao (PT) do bloqueio.
+    Dois portoes (regra do usuario): NIVEL (rank>=tier, gema) E SCORE (atributo+proficiencia >=
+    threshold da tabela de desconto). Sem desconto na coleta — so a trava."""
+    rank = rank_from_level(character.level)
+    if rank < tier:
+        return (f"Requer rank {RANK_NAMES.get(tier, '?')} (nivel {RANK_MIN_LEVEL.get(tier, '?')}+) — "
+                f"voce e {RANK_NAMES.get(rank, 'sem rank')} (nivel {character.level}).")
+    score = crafting.craft_score(character, profession)
+    if not crafting.tier_unlocked(score, tier):
+        return (f"Requer {crafting.TIER_THRESHOLD.get(tier, 0)} de atributo+proficiencia "
+                f"(voce tem {score}).")
+    return None
+
+
+def collect_unlocked_tiers(character, profession):
+    """Tiers 1-5 que o personagem pode coletar (nivel + score), p/ a UI."""
+    return [t for t in (1, 2, 3, 4, 5) if collect_tier_block(character, profession, t) is None]
+
+
 def start_collection(character, material, profession):
-    """Inicia um job de coleta de `material`. Levanta JobError se invalido."""
+    """Inicia um job de coleta de `material`. Levanta JobError se invalido (inclui a trava de tier)."""
     _ensure_idle(character.id)
+    block = collect_tier_block(character, profession, material.tier or 1)
+    if block:
+        raise JobError(f"Nao da p/ coletar {material.name} (T{material.tier or 1}): {block}")
     qty = collection_yield(material, character)
     seconds = Config.stage_seconds()
     now = utcnow()
@@ -133,6 +153,11 @@ CONSUMABLE_KINDS = {"bomba", "municao", "granada", "flecha", "pocao", "pergaminh
 FORBIDDEN_SOURCES = {"alfaiate": {"minerador"}, "escultor": {"minerador"},
                      "inventor": {"cacador"}, "alquimista": {"minerador"}}
 
+# Fontes EXTRA aceitas por uma profissao ALEM da fonte da receita, por papel. O Ferreiro forja a
+# lamina de METAL (minerador), mas usa MADEIRA (lenhador) no cabo/parte elemental (especifico) —
+# por isso uma espada pode levar um componente de madeira (ex.: Carvalho do Trovao = Eletrico).
+EXTRA_SOURCES = {"ferreiro": {"especifico": {"lenhador"}}}
+
 # Pocoes do Alquimista: cada base EXIGE os elementos abaixo entre os materiais da mistura.
 # Logica vital: Radiante cura os VIVOS; Necrotico cura os MORTOS-VIVOS (energia nefasta restaura
 # os mortos); a Filosofal (ambos) cura QUALQUER criatura. O 1o da lista vira o elemento
@@ -159,7 +184,7 @@ def _find_forge_recipe(base_type, tier, family="Neutra", profession_id=None):
 
 
 def _pick_chosen(character_id, role, material_id, tier, needed,
-                 expected_source=None, forbidden_sources=None, ignore_role=False):
+                 expected_source=None, forbidden_sources=None, ignore_role=False, extra_sources=None):
     """Valida o material ESCOLHIDO pelo jogador p/ um papel e exige `needed` dele.
 
     Diferente da coleta automatica antiga (maior pilha): aqui o jogador decide
@@ -178,11 +203,13 @@ def _pick_chosen(character_id, role, material_id, tier, needed,
         raise JobError(f"Material invalido para o papel '{role}'.")
     if not ignore_role and mat.role != role:   # pergaminho: componentes sao por elemento, qualquer papel
         raise JobError(f"Material invalido para o papel '{role}'.")
-    if expected_source and mat.source_profession != expected_source:
-        raise JobError(
-            f"'{mat.name}' vem de {mat.source_profession or '?'}, mas esta receita exige "
-            f"material de {expected_source} no papel '{role}' (ex.: o Ferreiro usa metal, "
-            f"nao espolios do Cacador).")
+    if expected_source:
+        allowed = {expected_source} | (extra_sources or set())
+        if mat.source_profession not in allowed:
+            raise JobError(
+                f"'{mat.name}' vem de {mat.source_profession or '?'}, mas o papel '{role}' aceita "
+                f"material de {' ou '.join(sorted(allowed))} (ex.: o Ferreiro usa metal e madeira, "
+                f"nao espolios do Cacador).")
     if forbidden_sources and mat.source_profession in forbidden_sources:
         raise JobError(
             f"'{mat.name}' vem do {(mat.source_profession or '?').title()}, fonte que esta "
@@ -250,8 +277,10 @@ def start_forge(character, base_template, tier, profession,
     ):
         if qty and qty > 0:
             src = expected.source_profession if expected else None
+            extra = EXTRA_SOURCES.get(profession.key, {}).get(role, set())
             chosen[role] = (_pick_chosen(character.id, role, material_id, mat_tier, qty, src, forbidden,
-                                         ignore_role=(base_template.kind == "pergaminho")), qty)
+                                         ignore_role=(base_template.kind == "pergaminho"),
+                                         extra_sources=extra), qty)
 
     # pocao: a mistura EXIGE certos elementos entre os 3 materiais (gate de receita do Alquimista)
     potion_element_id = None
@@ -462,10 +491,16 @@ def start_enchant(character, item, choices, attunement, profession):
     bonus, defensive = enchant_rules.parse_slot1(choices.get("slot1"))
     s2 = enchant_rules.parse_slot2(choices.get("slot2"))
     spell_el, spell_circle = enchant_rules.parse_spell(choices.get("spell"))
-    # elemento 'principal' p/ o adjetivo do nome: magia > resistencia > dano > 1o do array.
-    # Municao/flecha nao ganham adjetivo elemental (o tipo vem da "Matadora de", nao de um encanto).
-    name_element = None if is_ammo else (spell_el or s2["resist_element"] or s2["dice_element"]
-                                         or (elements[0] if elements else None))
+    # Adjetivo do nome: numa ARMA o DANO elemental define a lamina (espada de raio = dano de raio).
+    # Fora isso (vestiveis), magia > resistencia > dano > 1o do array. Municao/flecha nao ganham
+    # adjetivo elemental (o tipo vem da "Matadora de", nao de um encanto).
+    if is_ammo:
+        name_element = None
+    elif kind == "arma" and s2["dice_element"]:
+        name_element = s2["dice_element"]                 # arma: o dano elemental nomeia a lamina
+    else:
+        name_element = (spell_el or s2["resist_element"] or s2["dice_element"]
+                        or (elements[0] if elements else None))
     norm = {
         "bonus": bonus, "defensive": defensive,
         "dice": s2["dice"], "dice_element": s2["dice_element"],

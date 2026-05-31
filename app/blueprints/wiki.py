@@ -97,5 +97,5 @@ def index():
         potions=potions,
         schools=schools,
         escriba_econ=escriba_econ,
-        tiers=[1, 2, 3, 4, 5, 6],
+        tiers=[1, 2, 3, 4, 5],
     )

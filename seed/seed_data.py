@@ -103,9 +103,11 @@ ENCHANT_NAME = {
     "Psiquico": "MENTE", "Trovao": "TROVAO", "Energia": "ARCANO", "Normal": "Obra-prima",
 }
 
-RARITY_TO_TIER = {  # raridade textual -> tier numerico aproximado (planilha de materiais)
-    "comum": 1, "incomum": 2, "raro": 4, "muito raro": 5, "lendario": 6, "lendário": 6,
+RARITY_TO_TIER = {  # raridade textual -> tier (escala de 5, sem comum): incomum=1, raro=3, muito raro=5
+    "comum": 1, "incomum": 1, "raro": 3, "muito raro": 5, "lendario": 5, "lendário": 5,
 }
+# tier (1-5) -> raridade do material (sem comum/lendario). Usado p/ rotular materiais pelo tier.
+TIER_RARITY = {1: "Incomum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro"}
 
 
 def _int_po(s):
@@ -199,7 +201,9 @@ def seed_materials_from_sheet(elements):
         if seg < 0:
             continue
         name = row[0].strip()
-        rarity = (row[1].strip() if len(row) > 1 else "") or "Comum"
+        rarity_text = (row[1].strip() if len(row) > 1 else "") or "Incomum"
+        _tier = RARITY_TO_TIER.get(rarity_text.lower(), 1)
+        rarity = TIER_RARITY[_tier]          # raridade derivada do tier (escala de 5, sem comum)
         affinity = row[2].strip() if len(row) > 2 else ""
         desc = row[3].strip() if len(row) > 3 else ""
         weapon = row[4].strip() if len(row) > 4 else ""
@@ -212,7 +216,7 @@ def seed_materials_from_sheet(elements):
         elem_name = affinity_to_element(affinity, name)
         sell, buy = _material_price(rarity)
         m = Material(
-            name=name, rarity=rarity, tier=RARITY_TO_TIER.get(rarity.lower(), 1),
+            name=name, rarity=rarity, tier=_tier,
             role="neutro" if seg == 0 else "especifico",
             element_id=elements[elem_name].id, affinity_raw=affinity,
             source_profession=segment_source[min(seg, 2)],
@@ -265,8 +269,7 @@ def _get_or_create_material(by_name, elements, name, role, tier, family, source=
         source = "herbalista" if role == "reagente" else "minerador"
     affinity = FAMILY_AFFINITY.get(family, "Base")
     elem_name = affinity_to_element(affinity, name)
-    rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro",
-              5: "Muito Raro", 6: "Lendario"}.get(tier, "Comum")
+    rarity = TIER_RARITY.get(tier, "Incomum")
     sell, buy = _material_price(rarity)
     m = Material(
         name=name, rarity=rarity, tier=tier, role=role,
@@ -308,6 +311,8 @@ def seed_ferreiro_recipes(professions, elements, by_name):
             if not mt:
                 continue
             tier = ROMAN[mt.group(1)]
+            if tier > 5:        # escada de 5 tiers (comum removido); sem tier 6
+                continue
             result_name = row[1].strip()           # "Arma Basico de Ferro Lunar"
             parts = result_name.split()
             base_word = parts[0]                     # Arma|Armadura|Escudo
@@ -354,9 +359,9 @@ COUREIRO_KINDS = {
     "cinto":      ("Cinto",      (4, 2, 2),  "cacador"),
     "bracadeira": ("Bracadeira", (4, 2, 2),  "cacador"),
 }
-# custo de insumos (gold) + valor de venda por tier — copiados do Ferreiro; T6 extrapolado.
+# custo de insumos (gold) + valor de venda por tier (aba Artesaos): T1=incomum menor .. T5=muito raro menor.
 COUREIRO_COST = {1: (80, 670), 2: (260, 1340), 3: (670, 2680),
-                 4: (2170, 6030), 5: (2960, 8040), 6: (4000, 10000)}
+                 4: (2170, 6030), 5: (2960, 8040)}
 
 
 def seed_coureiro_recipes(professions):
@@ -379,7 +384,7 @@ def seed_coureiro_recipes(professions):
 
     n = 0
     for kind, (base_type, (nq, sq, rq), spec_src) in COUREIRO_KINDS.items():
-        for tier in range(1, 7):
+        for tier in range(1, 6):
             neu = pick(("cacador",), "neutro", tier)
             # especifico: fonte preferida; se faltar no tier, cai p/ outra fonte PERMITIDA ao
             # Coureiro (Cacador/Lenhador/Herbalista) — assim arco/escudo cobrem todos os tiers.
@@ -438,20 +443,20 @@ ALQUIMISTA_KINDS = {
 # O custo alvo do lote vem da planilha (~476 no T1); a planilha valora o material por tier (Valor
 # por Unidade). A DIFERENCA (custo_alvo - valor dos 10 materiais) vira INSUMO de gold, e como 10
 # materiais ficam SEMPRE abaixo do alvo, o custo total bate o alvo EXATO em todos os tiers.
-# T6 extrapolado.
-#   tier:       1     2     3      4      5      6
-#   custo alvo: 476   748   952    2448   3672   5508
-#   valor/un:   17    34    68     153    204    306
-#   10 mats:    170   340   680    1530   2040   3060
-#   gold (dif): 306   408   272    918    1632   2448
-#   custo final:476   748   952    2448   3672   5508   (= alvo exato)
+# Escala de 5 tiers (sem comum, sem T6).
+#   tier:       1     2     3      4      5
+#   custo alvo: 476   748   952    2448   3672
+#   valor/un:   17    34    68     153    204
+#   10 mats:    170   340   680    1530   2040
+#   gold (dif): 306   408   272    918    1632
+#   custo final:476   748   952    2448   3672   (= alvo exato)
 # VENDA: o lote (1 Item) vale custo + LUCRO (planilha). 1 forja faz 2 bombas/granadas OU 40
 # municoes (2 sets de 20); preco de 1 bomba = venda/2 (ex.: (476+250)/2 = 363 no T1).
-#   lucro:      250   400   650    800    1000   1200
-#   venda lote: 726   1148  1602   3248   4672   6708   (/2 = bomba/granada; /40 = municao)
-CONSUMABLE_MAT_VALUE = {1: 17, 2: 34, 3: 68, 4: 153, 5: 204, 6: 306}
-CONSUMABLE_MAT_COST = {1: 476, 2: 748, 3: 952, 4: 2448, 5: 3672, 6: 5508}
-CONSUMABLE_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000, 6: 1200}
+#   lucro:      250   400   650    800    1000
+#   venda lote: 726   1148  1602   3248   4672   (/2 = bomba/granada; /40 = municao)
+CONSUMABLE_MAT_VALUE = {1: 17, 2: 34, 3: 68, 4: 153, 5: 204}
+CONSUMABLE_MAT_COST = {1: 476, 2: 748, 3: 952, 4: 2448, 5: 3672}
+CONSUMABLE_PROFIT = {1: 250, 2: 400, 3: 650, 4: 800, 5: 1000}
 CONSUMABLE_SPLIT = (4, 3, 3)   # exatamente 10 materiais por forja
 CONSUMABLE_KINDS_SET = {"bomba", "municao", "granada", "flecha", "pocao"}
 
@@ -469,7 +474,7 @@ def _seed_flex_recipes(prof_id, kinds, split):
             base_type, ksplit, output = val, split, 1
         nq, sq, rq = ksplit
         is_consumable = kind in CONSUMABLE_KINDS_SET
-        for tier in range(1, 7):
+        for tier in range(1, 6):
             if is_consumable:
                 # exatamente 10 materiais por forja (4/3/3); a diferenca p/ o custo alvo vira gold
                 tnq, tsq, trq = CONSUMABLE_SPLIT
@@ -500,8 +505,9 @@ ESCRIBA_OUTPUT = {1: 10, 2: 5, 3: 2, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1}
 ESCRIBA_COST   = {1: 340, 2: 425, 3: 306, 4: 306, 5: 510, 6: 1258, 7: 3536, 8: 7650, 9: 10200}
 ESCRIBA_PROFIT = {1: 250, 2: 250, 3: 250, 4: 250, 5: 400, 6: 400, 7: 650, 8: 800, 9: 1000}
 ESCRIBA_COMPONENTS = (2, 2)   # 2 materiais de Energia (neutro) + 2 do elemento da escola (especifico)
-# Tier dos componentes por circulo (HARDCODADO; espelha scribe.CIRCLE_MAT_TIER): T2->1-4, T3->5-6, T4->7, T5->8, T6->9.
-ESCRIBA_MAT_TIER = {1: 2, 2: 2, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 5, 9: 6}
+# Tier dos componentes por circulo (HARDCODADO; espelha scribe.CIRCLE_MAT_TIER, escala de 5):
+# T1->circulos 1-4, T2->5-6, T3->7, T4->8, T5->9.
+ESCRIBA_MAT_TIER = {1: 1, 2: 1, 3: 1, 4: 1, 5: 2, 6: 2, 7: 3, 8: 4, 9: 5}
 
 
 def _seed_escriba_recipes(prof_id):
@@ -558,7 +564,7 @@ def gapfill_elements(elements):
 
 
 def gapfill_element_tiers(elements):
-    """Garante >=1 material por elemento em CADA tier (1..6).
+    """Garante >=1 material por elemento em CADA tier (1..5).
 
     A planilha cobre so parte da grade elemento x tier; aqui criamos os materiais
     tematicos curados (seed/generated_materials.py) para os buracos restantes,
@@ -645,7 +651,6 @@ POISON_WOODS = {  # tier -> (nome, descricao tematica do nome)
     3: ("Casca de Mancenilha", "Casca da arvore-da-morte; ate a chuva que escorre dela queima a pele."),
     4: ("Cerne do Teixo", "Lenho do teixo funebre, base de arcos mortais e de venenos lentos."),
     5: ("Raiz da Estricnina", "Raiz amarga da noz-vomica; um arranhao e o alvo convulsiona."),
-    6: ("Madeira do Upas", "Lenho da arvore-veneno das lendas: dizem que nada vive sob sua sombra."),
 }
 
 
@@ -655,7 +660,7 @@ def seed_lenhador_venom(elements):
     veneno = elements.get("Veneno")
     if veneno is None:
         return 0
-    tier_rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
+    tier_rarity = TIER_RARITY
     n = 0
     for tier, (name, desc) in POISON_WOODS.items():
         if Material.query.filter_by(name=name).first():
@@ -675,28 +680,25 @@ def seed_lenhador_venom(elements):
 # (minerador/lenhador/herbalista) por celula que so tinha cacador, p/ a municao alcancar todo
 # elemento em todo tier (paridade com a flecha). NOMES CURADOS, um por celula: cada um ligado a
 # sua CLASSE (minerio = gema/pedra; madeira = arvore/galho/seiva; erva = flor/raiz/esporo) e ao
-# elemento, todos unicos. (tier, elemento, fonte, nome). Distribuicao: 11 minerio / 10 madeira / 7 erva.
+# elemento, todos unicos. (tier, elemento, fonte, nome). Escala de 5 tiers (os antigos T6 sairam;
+# Gelo/Energia que so tinham T6 desceram p/ T5). Distribuicao: 8 minerio / 9 madeira / 6 erva.
 INVENTOR_GAP_MATERIALS = [
     # --- MINERADOR (gemas/pedras/minerios) ---
     (1, "Acido",    "minerador", "Vitriolo Bruto"),
     (3, "Acido",    "minerador", "Geoda Corrosiva"),
     (5, "Acido",    "minerador", "Nucleo de Acido Verde"),
-    (6, "Acido",    "minerador", "Lagrima do Abismo"),
     (1, "Psiquico", "minerador", "Quartzo Sussurrante"),
     (3, "Psiquico", "minerador", "Ametista Onirica"),
-    (6, "Psiquico", "minerador", "Cristal dos Mil Sonhos"),
     (3, "Fogo",     "minerador", "Rubi Incandescente"),
     (5, "Fogo",     "minerador", "Coracao de Magma"),
-    (6, "Fogo",     "minerador", "Brasa Primordial"),
     (4, "Gelo",     "minerador", "Safira Glacial"),
     # --- LENHADOR (arvores/galhos/seivas) ---
     (1, "Eletrico", "lenhador", "Galho Faiscante"),
     (2, "Eletrico", "lenhador", "Lenho Estatico"),
     (3, "Eletrico", "lenhador", "Cerne Tempestuoso"),
     (5, "Eletrico", "lenhador", "Carvalho do Trovao"),
-    (6, "Eletrico", "lenhador", "Arvore-Raio Ancestral"),
     (3, "Gelo",     "lenhador", "Pinho Gelido"),
-    (6, "Gelo",     "lenhador", "Lenho do Inverno Eterno"),
+    (5, "Gelo",     "lenhador", "Lenho do Inverno Eterno"),
     (4, "Acido",    "lenhador", "Seiva Corrosiva"),
     (4, "Psiquico", "lenhador", "Salgueiro dos Sonhos"),
     (5, "Trovao",   "lenhador", "Tambor de Carvalho"),
@@ -704,9 +706,8 @@ INVENTOR_GAP_MATERIALS = [
     (1, "Trovao",   "herbalista", "Erva Ressoante"),
     (3, "Trovao",   "herbalista", "Flor do Estrondo"),
     (4, "Trovao",   "herbalista", "Raiz Trovejante"),
-    (6, "Trovao",   "herbalista", "Semente da Tempestade"),
     (3, "Energia",  "herbalista", "Folha Arcana"),
-    (6, "Energia",  "herbalista", "Flor Sideral"),
+    (5, "Energia",  "herbalista", "Flor Sideral"),
     (5, "Psiquico", "herbalista", "Esporo Onirico"),
 ]
 
@@ -716,7 +717,7 @@ def seed_inventor_gapfill(elements):
     tier da municao do Inventor. role=especifico (pegavel pela municao). Idempotente; pula a celula
     se ela ja tiver material nao-cacador (ex.: vindo da planilha)."""
     noncac = ("minerador", "lenhador", "herbalista")
-    tier_rarity = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
+    tier_rarity = TIER_RARITY
     covered = {(m.tier, m.element.name) for m in Material.query.filter(
         Material.source_profession.in_(noncac)).all()
         if m.element and m.element.name != "Normal" and m.tier}
@@ -758,6 +759,11 @@ def run(verbose=True):
         n_alquimista = _seed_flex_recipes(professions["alquimista"].id, ALQUIMISTA_KINDS, (4, 3, 3))
         n_escriba = _seed_escriba_recipes(professions["escriba"].id)   # pergaminhos por circulo 1-9
         n_ench = seed_enchantments(elements)
+        # Regra do usuario: o Minerador SO produz NEUTROS (metal/gema = base estrutural). Os
+        # elementos "especificos" vem de fontes organicas (madeira/erva/caca). Move p/ neutro os
+        # materiais de minerador que ficaram como especifico (ex.: metais elementais de receita).
+        moved_neutro = Material.query.filter_by(source_profession="minerador", role="especifico")\
+            .update({"role": "neutro"}, synchronize_session=False)
         db.session.commit()
         if verbose:
             print("Seed concluido:")
@@ -783,9 +789,9 @@ def run(verbose=True):
             faltam = [e.name for e in Element.query.all()
                       if not Material.query.filter_by(element_id=e.id).first()]
             print(f"  elementos sem material: {faltam or 'nenhum (ok)'}")
-            # sanity: cada (elemento x tier 1..6) tem material?
+            # sanity: cada (elemento x tier 1..5) tem material?
             faltam_grade = [f"{e.name} T{t}" for e in Element.query.all()
-                            for t in range(1, 7)
+                            for t in range(1, 6)
                             if not Material.query.filter_by(element_id=e.id, tier=t).first()]
             print(f"  grade elemento x tier sem material: {faltam_grade or 'nenhum (ok)'}")
 

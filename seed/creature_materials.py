@@ -11,7 +11,7 @@ Fonte unica de verdade: o seed (`seed_data.seed_creature_materials`) e a wiki (`
 Curadoria — ponto natural de contribuicao (criar novas criaturas/elementos aqui).
 """
 
-TIER_RARITY = {1: "Comum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro", 6: "Lendario"}
+TIER_RARITY = {1: "Incomum", 2: "Incomum", 3: "Raro", 4: "Raro", 5: "Muito Raro"}
 
 # Cada entrada e UM material largado por uma criatura. Campos:
 #   creature : nome da fera (flavor; nao vira registro proprio)
@@ -264,6 +264,9 @@ CREATURE_MATERIALS = [
      "element": "Energia", "affinity": "Arcano", "lore": "Nucleo de uma fera de mana instavel.",
      "effect": "Pulsa em cores cambiantes.", "locais": "Zonas de mana selvagem"},
 ]
+
+# Escala de 5 tiers (sem comum/lendario): descarta as criaturas de T6 (a escada perdeu o topo).
+CREATURE_MATERIALS = [c for c in CREATURE_MATERIALS if c["tier"] <= 5]
 
 
 def write_doc(path=None):
