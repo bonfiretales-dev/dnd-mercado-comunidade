@@ -46,7 +46,7 @@ RARITY_NAME = {
     4: "Raro Maior", 5: "Muito Raro Menor",
 }
 
-WEARABLE_KINDS = ("armadura", "escudo")
+WEARABLE_KINDS = ("armadura", "escudo", "elmo", "manoplas")   # armadura metalica do Ferreiro (CA)
 AMMO_KINDS = ("municao", "flecha")   # municao/flecha: encanto SO de bonus de arma (+1/+2/+3), em lote
 SPELL_CIRCLE = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5}  # tier -> maior circulo (incomum menor = 1o)
 # bonus de municao por tier (aba "Encantamento", secao Municao), descido um degrau com a escada.
@@ -63,7 +63,10 @@ def ceiling(tier, attunement):
 
 
 def bonus_points(bonus, kind):
-    table = PT_BONUS_VEST if kind in WEARABLE_KINDS else PT_BONUS_ARMA
+    # O ESCUDO usa o custo de bonus de ARMA (3/10/20), mesmo sendo bonus de CA (mais barato que a
+    # armadura). Armadura/elmo/manoplas usam o custo de CA (6/20/24); arma usa o de arma.
+    vest = kind in WEARABLE_KINDS and kind != "escudo"
+    table = PT_BONUS_VEST if vest else PT_BONUS_ARMA
     return table.get(int(bonus or 0), 0)
 
 

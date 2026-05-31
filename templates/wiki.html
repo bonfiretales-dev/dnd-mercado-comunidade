@@ -81,11 +81,92 @@
   <div id="tab-ench" style="display:none;">
     <div class="card" style="margin-bottom:14px;">
       <p class="muted">
-        O <strong>Encantador</strong> aplica efeitos em 3 slots conforme a raridade do item.
-        Abaixo: os encantamentos elementais, as magias-assinatura por elemento (slot Efeito de
-        armas) e os efeitos defensivos por tier (slot Efeito de armadura/escudo).
+        O <strong>Encantador</strong> aplica efeitos em <strong>3 slots</strong> conforme o tier do item.
+        Abaixo, o que cada slot aceita &mdash; primeiro nas <strong>armas</strong> (bonus + dano + magia),
+        depois nas <strong>armaduras/vestiveis</strong> (CA + resistencia + magia) &mdash; com os custos
+        em pontos e o orcamento por tier; e, no fim, os encantos elementais, as magias por elemento e os defensivos.
       </p>
     </div>
+
+    <!-- ============ ENCANTAMENTOS DE ARMA ============ -->
+    <h3 style="margin-top:8px;">&#9876; Encantamentos de ARMA</h3>
+    <p class="muted">3 slots independentes; o <strong>elemento</strong> do dano e da magia vem dos
+      elementos que os 3 materiais do item expoem. Tetos por tier:</p>
+    <table>
+      <thead><tr><th>Tier</th><th>Slot 1 &mdash; Bonus (acerto e dano)</th>
+        <th>Slot 2 &mdash; Dano elemental</th><th>Slot 3 &mdash; Magia / truque</th></tr></thead>
+      <tbody>
+        {% for r in enchant_weapon %}
+        <tr><td>T{{ r.tier }}</td><td><strong>+{{ r.bonus }}</strong></td>
+          <td>+{{ r.dice }}d6 de 1 elemento</td><td>ate o {{ r.circle }}&ordm; circulo</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted"><strong>Custo em pontos:</strong> bonus +1/+2/+3 =
+      {{ enchant_costs.b_arma[1] }}/{{ enchant_costs.b_arma[2] }}/{{ enchant_costs.b_arma[3] }} &middot;
+      cada dado de dano = {{ enchant_costs.dado }} &middot; magia por circulo: truque {{ enchant_costs.spell[0] }},
+      1&ordm; {{ enchant_costs.spell[1] }}, 2&ordm; {{ enchant_costs.spell[2] }}, 3&ordm; {{ enchant_costs.spell[3] }},
+      4&ordm; {{ enchant_costs.spell[4] }}, 5&ordm; {{ enchant_costs.spell[5] }}.</p>
+
+    <!-- ============ ENCANTAMENTOS DE ARMADURA ============ -->
+    <h3 style="margin-top:22px;">&#128737; Encantamentos de ARMADURA / VESTIVEL</h3>
+    <p class="muted">Mesmos 3 slots, mas o slot 1 e <strong>Classe de Armadura (CA)</strong> no lugar de
+      acerto/dano, e o slot 2 vira <strong>resistencia</strong>. Tetos por tier:</p>
+    <table>
+      <thead><tr><th>Tier</th><th>Slot 1 &mdash; Bonus de CA</th>
+        <th>Slot 2 &mdash; Resistencia</th><th>Slot 3 &mdash; Magia / truque</th></tr></thead>
+      <tbody>
+        {% for r in enchant_armor %}
+        <tr><td>T{{ r.tier }}</td>
+          <td>{% if r.bonus %}<strong>+{{ r.bonus }} CA</strong>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td>{% if r.resist %}Resistencia a 1 elemento{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td>ate o {{ r.circle }}&ordm; circulo</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted"><strong>Custo em pontos:</strong> bonus de CA +1/+2/+3 =
+      {{ enchant_costs.b_vest[1] }}/{{ enchant_costs.b_vest[2] }}/{{ enchant_costs.b_vest[3] }} &middot;
+      resistencia = {{ enchant_costs.resist }} &middot; magia: igual a arma.<br>
+      <strong>Slot 1 (no lugar do bonus) &mdash; Defensivo:</strong> Imunidade a Critico
+      (so armadura/escudo, T{{ enchant_costs.crit_tier }}+, 6 pts). &middot;
+      <strong>Slot 2 (no lugar da resistencia) &mdash; Evasao de Magia:</strong> so armadura,
+      elemento Energia, T{{ enchant_costs.evasion_tier }}+, {{ enchant_costs.evasion }} pts.</p>
+
+    <!-- ============ ENCANTAMENTOS DE ESCUDO ============ -->
+    <h3 style="margin-top:22px;">&#128737; Encantamentos de ESCUDO</h3>
+    <p class="muted">Igual a armadura (resistencia, magia e o defensivo Imunidade a Critico), mas o
+      <strong>bonus de CA chega um tier antes</strong> &mdash; ja comeca em +1 no T1:</p>
+    <table>
+      <thead><tr><th>Tier</th><th>Slot 1 &mdash; Bonus de CA</th>
+        <th>Slot 2 &mdash; Resistencia</th><th>Slot 3 &mdash; Magia / truque</th></tr></thead>
+      <tbody>
+        {% for r in enchant_shield %}
+        <tr><td>T{{ r.tier }}</td><td><strong>+{{ r.bonus }} CA</strong></td>
+          <td>{% if r.resist %}Resistencia a 1 elemento{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td>ate o {{ r.circle }}&ordm; circulo</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">Bonus de CA +1/+2/+3 custa
+      {{ enchant_costs.b_arma[1] }}/{{ enchant_costs.b_arma[2] }}/{{ enchant_costs.b_arma[3] }} &mdash;
+      o <strong>mesmo de uma arma</strong> (mais barato que a armadura, que e 6/20/24) &middot;
+      resistencia {{ enchant_costs.resist }}. O escudo <strong>nao</strong> tem Evasao de Magia
+      (essa e so de armadura).</p>
+
+    <!-- ============ ORCAMENTO DE PONTOS ============ -->
+    <h3 style="margin-top:22px;">Orcamento de pontos por tier</h3>
+    <p class="muted">A soma dos pontos dos 3 slots nao pode passar do teto do tier; o
+      <strong>atunamento</strong> (custa {{ enchant_costs.attune }} pts) sobe o teto:</p>
+    <table>
+      <thead><tr><th>Tier</th><th>Sem atunamento</th><th>Com atunamento</th></tr></thead>
+      <tbody>
+        {% for c in enchant_ceiling %}
+        <tr><td>T{{ c.tier }}</td><td>{{ c.sem }} pts</td><td>{{ c.com }} pts</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 style="margin-top:22px;">Encantos elementais por elemento</h3>
     <table>
       <thead>
         <tr><th>Encantamento</th><th>Elemento</th><th>Nivel max</th><th>Efeito</th></tr>
@@ -105,15 +186,17 @@
       </tbody>
     </table>
 
-    <h3 style="margin-top:20px;">Magias por elemento <span class="muted">(slot Efeito de armas)</span></h3>
+    <h3 style="margin-top:20px;">Magias por elemento <span class="muted">(slot 3 &mdash; nivel &times; elemento)</span></h3>
+    <p class="muted">No Slot 3 o item canaliza uma magia com base nos <strong>materiais</strong> de que foi
+      feito. <strong>Normal</strong> nao concede magia.</p>
     <table>
-      <thead><tr><th>Elemento</th><th>Magia</th><th>Descricao</th></tr></thead>
+      <thead><tr><th>Elemento</th>
+        {% for c, lbl in spell_circles %}<th>{{ lbl }}</th>{% endfor %}</tr></thead>
       <tbody>
-        {% for s in element_spells %}
+        {% for g in spell_grid %}
         <tr>
-          <td>{% if s.element != 'Normal' %}<span class="elem-tag">{{ s.element }}</span>{% else %}<span class="muted">Normal</span>{% endif %}</td>
-          <td>{% if s.spell %}<strong>{{ s.spell }}</strong>{% else %}<span class="muted">&mdash; (Normal nao da magia)</span>{% endif %}</td>
-          <td class="muted">{{ s.desc or '&mdash;'|safe }}</td>
+          <td><span class="elem-tag">{{ g.element }}</span></td>
+          {% for c, lbl in spell_circles %}<td>{% if c in g.spells %}<strong>{{ g.spells[c] }}</strong>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>{% endfor %}
         </tr>
         {% endfor %}
       </tbody>
@@ -132,10 +215,10 @@
     <h3 style="margin-top:20px;">Municao "Matadora de" <span class="muted">(slot 2 de municao/flecha)</span></h3>
     <p class="muted">O <strong>elemento do material</strong> da municao libera o(s) tipo(s) de criatura
       que o lote pode "matar". O encanto concede <strong>+1d6 / +2d6 / +3d6 do DANO DA ARMA</strong>
-      (por tier: 1@T1&ndash;2, 2@T3&ndash;4, 3@T5&ndash;6), <strong>so</strong> ao acertar aquele tipo &mdash;
+      (por tier: 1@T1, 2@T2&ndash;3, 3@T4&ndash;5), <strong>so</strong> ao acertar aquele tipo &mdash;
       o dano base continua o da arma. Tanto a <strong>municao</strong> (Inventor) quanto a
       <strong>flecha</strong> (Escultor) alcancam os 14 tipos: basta forjar com o material do
-      elemento certo (Veneno vem do Cacador ou da madeira peconhenta do Lenhador).</p>
+      elemento certo.</p>
     <table>
       <thead><tr><th>Elemento do material</th><th>Mata os tipos de criatura</th></tr></thead>
       <tbody>

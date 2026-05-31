@@ -406,6 +406,46 @@ def seed_coureiro_recipes(professions):
     return n
 
 
+# Vestiveis METALICOS do Ferreiro: Elmo (cabeca) + Manoplas (maos). neutro=metal (minerador),
+# especifico=MADEIRA (lenhador, forro/punho -> elemento), reagente=erva (herbalista). Split 4/2/2,
+# mesma economia dos vestiveis (COUREIRO_COST). kind -> (base_type, split).
+FERREIRO_WEARABLE_KINDS = {
+    "elmo":     ("Elmo",     (4, 2, 2)),
+    "manoplas": ("Manoplas", (4, 2, 2)),
+}
+
+
+def seed_ferreiro_wearables(professions):
+    """Receitas de Elmo e Manoplas do Ferreiro (1 por kind x tier 1-5). O Ferreiro forja a peca de
+    METAL (neutro) com forro/punho de MADEIRA (especifico) e tratamento de ERVA (reagente)."""
+    fer = professions["ferreiro"].id
+
+    def pick(source, role, tier):
+        return (Material.query.filter_by(source_profession=source, role=role, tier=tier)
+                .order_by(Material.name).first())
+
+    n = 0
+    for kind, (base_type, (nq, sq, rq)) in FERREIRO_WEARABLE_KINDS.items():
+        for tier in range(1, 6):
+            neu = pick("minerador", "neutro", tier)        # metal (a peca)
+            spe = pick("lenhador", "especifico", tier)     # madeira (forro/punho) -> elemento
+            rea = pick("herbalista", "reagente", tier)     # tratamento
+            if not (neu and spe and rea):
+                continue
+            icost, sale = COUREIRO_COST[tier]
+            db.session.add(Recipe(
+                profession_id=fer, base_type=base_type, base_category=kind,
+                family="Neutra", tier=tier, result_name=f"{base_type} (T{tier})",
+                element_id=spe.element_id,
+                neutral_material_id=neu.id, specific_material_id=spe.id, reagent_material_id=rea.id,
+                neutral_qty=nq, specific_qty=sq, reagent_qty=rq,
+                materials_cost=0, insumos_cost=icost, sale_value=sale,
+            ))
+            n += 1
+    db.session.flush()
+    return n
+
+
 # Profissoes "flexiveis": receitas com FKs de material NULOS => o forge nao fixa a fonte;
 # quem restringe e o FORBIDDEN_SOURCES por profissao (Alfaiate sem minerador; Joalheiro sem
 # cacador). Cada uma tem seu split. kind -> base_type.
@@ -632,10 +672,16 @@ def seed_enchantments(elements):
     n = 0
     for name, elem in elements.items():
         ench_name = ENCHANT_NAME.get(name, name.upper())
+        # Normal (Obra-prima) nao tem elemento: nao da resistencia/magia — o bonus so reforca o
+        # dano fisico da arma (ou a CA da armadura).
+        if name == "Normal":
+            desc = "Aumenta somente o dano padrao de uma arma (obra-prima; sem efeito elemental)."
+        else:
+            desc = f"Concede Resistencia a {name} e poder elemental crescente por nivel."
         db.session.add(Enchantment(
             name=ench_name, element_id=elem.id, max_level=3,
             rarity_slot="Incomum 2+ / Raro 3+ / Muito Raro 5+",
-            effect_desc=f"Concede Resistencia a {name} e poder elemental crescente por nivel.",
+            effect_desc=desc,
         ))
         n += 1
     db.session.flush()
@@ -752,6 +798,7 @@ def run(verbose=True):
         n_venom = seed_lenhador_venom(elements)   # Veneno do Lenhador -> Inventor alcanca Besta
         n_invgap = seed_inventor_gapfill(elements)   # grade elemento x tier nao-cacador (municao)
         n_coureiro = seed_coureiro_recipes(professions)
+        n_ferwear = seed_ferreiro_wearables(professions)   # Elmo + Manoplas (Ferreiro)
         n_alfaiate = _seed_flex_recipes(professions["alfaiate"].id, ALFAIATE_KINDS, (5, 5, 10))
         n_joalheiro = _seed_flex_recipes(professions["joalheiro"].id, JOALHEIRO_KINDS, (6, 6, 4))
         n_escultor = _seed_flex_recipes(professions["escultor"].id, ESCULTOR_KINDS, (8, 6, 6))
@@ -773,6 +820,7 @@ def run(verbose=True):
             print(f"  gap-fill elemento x tier: +{len(created_tiers)} material(is)")
             print(f"  receitas ferreiro: {n_recipes}")
             print(f"  receitas coureiro: {n_coureiro}")
+            print(f"  receitas ferreiro vestivel (elmo/manoplas): {n_ferwear}")
             print(f"  receitas alfaiate: {n_alfaiate}")
             print(f"  receitas joalheiro: {n_joalheiro}")
             print(f"  receitas escultor: {n_escultor}")

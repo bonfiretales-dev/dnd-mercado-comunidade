@@ -58,6 +58,12 @@ LEATHER_WEARABLES = [
 # Esses 3 sao COMPARTILHADOS com o Alfaiate (couro do Coureiro OU tecido do Alfaiate).
 ALFAIATE_SHARED = {"mascara", "chapeu", "luvas"}
 
+# Vestiveis METALICOS do Ferreiro (kinds NOVOS): elmo (cabeca) e manoplas (maos). (kind, nome, genero, slot)
+METAL_WEARABLES = [
+    ("elmo",     "Elmo",     "m", "Cabeca"),
+    ("manoplas", "Manoplas", "f", "Maos"),
+]
+
 # Bases de TECIDO do Alfaiate (kinds NOVOS). (kind, nome, genero, slot)
 CLOTH_BASES = [
     ("capa",    "Capa",            "f", "Costas"),
@@ -154,6 +160,23 @@ def _add_leather_wearables(existing):
             kind=kind, slot=slot, craft_key=ck,
             name=name, name_clean=name, gender=gender, category="vestivel",
             armor_class="", properties="", masteries="", price="", source="Coureiro",
+        ))
+        existing.add(name)
+        n += 1
+    return n
+
+
+def _add_metal_wearables(existing):
+    """Vestiveis METALICOS do Ferreiro — kinds NOVOS (elmo/manoplas). Metal forjado; o source-block
+    da forja garante metal (neutro) + madeira (especifico/forro) + erva (reagente). craft_key=ferreiro."""
+    n = 0
+    for kind, name, gender, slot in METAL_WEARABLES:
+        if name in existing:
+            continue
+        db.session.add(BaseTemplate(
+            kind=kind, slot=slot, craft_key="ferreiro",
+            name=name, name_clean=name, gender=gender, category="vestivel",
+            armor_class="", properties="", masteries="", price="", source="Ferreiro",
         ))
         existing.add(name)
         n += 1
@@ -336,6 +359,7 @@ def run(verbose=True):
         n_weapons = _add_weapon_bases(existing)
         n_armors = _add_armor_bases(existing)
         n_wear = _add_leather_wearables(existing)
+        n_metalwear = _add_metal_wearables(existing)   # Elmo + Manoplas (Ferreiro)
         n_cloth = _add_cloth_bases(existing)
         n_jewel = _add_jewelry_bases(existing)
         n_druid = _add_druidic_base(existing)
@@ -352,6 +376,7 @@ def run(verbose=True):
             print(f"  armas criadas    : {n_weapons}")
             print(f"  armaduras/escudo : {n_armors}")
             print(f"  vestiveis couro  : {n_wear}")
+            print(f"  vestiveis metal (elmo/manoplas): {n_metalwear}")
             print(f"  bases de tecido  : {n_cloth}")
             print(f"  joias/focos      : {n_jewel}")
             print(f"  simbolo druidico : {n_druid}")
@@ -362,7 +387,7 @@ def run(verbose=True):
             print(f"  pergaminho (escriba): {n_scroll}")
             print(f"  bases compart. escultor (tag): {n_escultor}")
             print(f"  total no catalogo: {total}")
-    return (n_weapons + n_armors + n_wear + n_cloth + n_jewel + n_druid + n_arrow
+    return (n_weapons + n_armors + n_wear + n_metalwear + n_cloth + n_jewel + n_druid + n_arrow
             + n_fire + n_consum + n_potion + n_scroll)
 
 

@@ -53,7 +53,7 @@ def list_inventory(character_id):
       raw           -> materias-primas com saldo > 0 (linhas CharacterInventory)
       manufaturados -> Itens forjados ainda crus (status 'cru')
       encantados    -> Itens ja encantados (status 'encantado')
-      consumiveis   -> placeholder vazio (ate existir profissao de consumivel)
+      consumiveis   -> Itens consumiveis (status 'consumivel': municao/pocao/bomba)
 
     Bens listados no mercado ficam em custodia (saem do inventario), entao nao
     aparecem aqui — evita vender/forjar duas vezes o mesmo bem.

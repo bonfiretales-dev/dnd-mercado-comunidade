@@ -414,14 +414,15 @@ def encantar_select(key):
     elements = timers._item_elements(item)   # array dos elementos (nao-Normal) do item
     # municao/flecha: tipos de criatura "matavel" liberados pelos elementos do material
     slayer_options = enchant_data.slayers_for_elements(elements) if is_ammo else []
-    slayer_dice = enchant_rules.AMMO_MAX_BONUS[max(1, min(6, tier))] if is_ammo else 0  # +Nd6 por tier
+    slayer_dice = enchant_rules.AMMO_MAX_BONUS[max(1, min(5, tier))] if is_ammo else 0  # +Nd6 por tier
 
-    # magia por elemento (nome+desc) p/ montar as opcoes do slot 3
+    # magias REAIS por elemento (circulo -> nome) p/ montar as opcoes do slot 3 (pela escola do
+    # elemento: Veneno=Transmutacao, etc.; Clerigo/Feiticeiro/Bardo). {} se o elemento nao tem escola.
     spells = {}
     for el in elements:
-        sp = enchant_data.spell_for(el)
+        sp = enchant_data.enchant_spells(el)
         if sp:
-            spells[el] = list(sp)
+            spells[el] = sp
 
     insumos, sale_value = enchant_rules.enchant_cost(tier)
     if is_ammo:   # venda PADRAO (igual arma); a diferenca do valor do lote sai do insumo
@@ -452,8 +453,7 @@ def encantar_select(key):
         insumos=insumos, sale_value=sale_value,
         base_insumos=base_insumos, enchant_discount=enchant_discount, enchant_locked=enchant_locked,
         circle_label=enchant_data.CIRCLE_LABEL,
-        pt_bonus=(enchant_rules.PT_BONUS_VEST if kind in enchant_rules.WEARABLE_KINDS
-                  else enchant_rules.PT_BONUS_ARMA),
+        pt_bonus={b: enchant_rules.bonus_points(b, kind) for b in (1, 2, 3)},  # custo ciente do kind (escudo=arma)
         pt_dado=enchant_rules.PT_DADO, pt_resist=enchant_rules.PT_RESIST,
         pt_spell=enchant_rules.PT_SPELL, pt_attune=enchant_rules.PT_ATTUNE,
         active_job=timers.active_job(char.id), learned=_has_profession(char, prof),

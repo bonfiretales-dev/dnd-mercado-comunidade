@@ -2,7 +2,7 @@
 
 Vale p/ FORJA de artesao e ENCANTO (NAO p/ coleta). Regra do usuario:
   score = valor (do personagem) do atributo da profissao + proficiencia.
-  - T1 todos podem; T2/T3/T4/T5/T6 exigem score >= 6 / 8 / 9 / 11 / 12 p/ liberar a receita.
+  - T1/T2/T3/T4/T5 exigem score >= 6 / 8 / 9 / 11 / 12 p/ liberar a receita (nenhum tier e gratis).
   - desconto no INSUMO (gold) cresce 10% por ponto ACIMA do threshold do tier, ate 30% (3 pontos).
     Ex.: score 9 -> 30% de desconto no insumo das receitas T1.
 O Escriba usa o tier do COMPONENTE (scribe.CIRCLE_MAT_TIER[circulo]); o encanto usa o tier do item.

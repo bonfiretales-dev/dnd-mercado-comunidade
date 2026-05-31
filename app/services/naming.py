@@ -132,7 +132,7 @@ def enchant_flavor(choices):
     {bonus, defensive, dice, dice_element, resist, resist_element, evasion,
     spell_element, spell_circle, elements}.
     """
-    from app.services.enchant_data import SENSORY_FLAVOR, spell_for, defensive_for
+    from app.services.enchant_data import SENSORY_FLAVOR, enchant_spell, defensive_for
     elements = choices.get("elements") or []
     primary = (choices.get("spell_element") or choices.get("resist_element")
                or choices.get("dice_element") or (elements[0] if elements else "Normal"))
@@ -142,7 +142,10 @@ def enchant_flavor(choices):
         parts.append(f"O item {sensory}.")
     bonus = int(choices.get("bonus") or 0)
     if bonus:
-        parts.append(f"Linhas de poder (+{bonus}) o deixam visivelmente mais preciso e mortal.")
+        if choices.get("kind") == "arma":
+            parts.append(f"Linhas de poder (+{bonus}) o deixam visivelmente mais preciso e mortal.")
+        else:   # vestivel/armadura: o bonus e de CA (protecao), nao de acerto
+            parts.append(f"Reforcos arcanos (+{bonus} de CA) o tornam mais resistente e protetor.")
     if choices.get("dice"):
         parts.append(f"Faiscas de {(choices.get('dice_element') or '').lower()} "
                      f"({choices['dice']}d6) percorrem cada golpe.")
@@ -152,9 +155,9 @@ def enchant_flavor(choices):
     if choices.get("evasion"):
         parts.append("Um campo arcano sutil desvia magias que mirariam seu corpo.")
     if choices.get("spell_circle") is not None and choices.get("spell_element"):
-        sp = spell_for(choices["spell_element"])
+        sp = enchant_spell(choices["spell_element"], choices["spell_circle"])
         if sp:
-            parts.append(f"Em um sussurro, canaliza a magia {sp[0]}.")
+            parts.append(f"Em um sussurro, canaliza a magia {sp}.")
     dkey = choices.get("defensive")
     if dkey:
         df = defensive_for(dkey)

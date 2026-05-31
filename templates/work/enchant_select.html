@@ -111,12 +111,14 @@
       <select name="spell" style="width:auto;" onchange="ench()">
         <option value="" data-pts="0">Sem magia</option>
         {% for el in elements %}{% if spells[el] %}
-          {% for c in range(0, allow.max_circle + 1) %}
-            <option value="s:{{ el }}:{{ c }}" data-pts="{{ pt_spell[c] }}">{{ spells[el][0] }} ({{ el }}, {{ circle_label[c] }}) &middot; {{ pt_spell[c] }} pts</option>
-          {% endfor %}
+          {% for c in range(0, allow.max_circle + 1) %}{% if c in spells[el] %}
+            <option value="s:{{ el }}:{{ c }}" data-pts="{{ pt_spell[c] }}">{{ spells[el][c] }} ({{ el }}, {{ circle_label[c] }}) &middot; {{ pt_spell[c] }} pts</option>
+          {% endif %}{% endfor %}
         {% endif %}{% endfor %}
       </select>
-      {% for el in elements %}{% if spells[el] %}<p class="muted">{{ spells[el][0] }} ({{ el }}): {{ spells[el][1] }}</p>{% endif %}{% endfor %}
+      <p class="muted">Magias reais escolhidas por <strong>tematica</strong> (combinam com o elemento;
+        listas de Clerigo/Feiticeiro/Bardo); o circulo escolhido = o nivel da magia.
+        Tabela completa na Wiki &rarr; Encantamentos.</p>
     {% else %}<p class="muted">{% if not elements %}Item de elemento Normal nao concede magia.{% else %}Sem magia nesta raridade.{% endif %}</p>{% endif %}
     {% endif %}{# /not is_ammo: municao usa "Matadora de" no lugar dos slots 2/3 #}
 

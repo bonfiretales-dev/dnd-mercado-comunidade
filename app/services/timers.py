@@ -122,6 +122,8 @@ def _complete_collection(job):
 # ------------------------------- FORJAR ------------------------------- #
 _KIND_TO_BASE_TYPE = {
     "arma": "Arma", "armadura": "Armadura", "escudo": "Escudo",
+    # vestiveis metalicos do Ferreiro (kinds novos)
+    "elmo": "Elmo", "manoplas": "Manoplas",
     # vestiveis do Coureiro (kinds novos)
     "mascara": "Mascara", "chapeu": "Chapeu", "luvas": "Luvas",
     "botas": "Botas", "cinto": "Cinto", "bracadeira": "Bracadeira",
@@ -475,7 +477,7 @@ def start_enchant(character, item, choices, attunement, profession):
     if is_ammo and not enchant_rules.parse_slot1(choices.get("slot1"))[0] and not slayer:
         raise JobError("Escolha um bonus (+1/+2/+3) ou uma 'Matadora de ...' para a municao.")
     # dados da matadora: +1d6/+2d6/+3d6 por tier (mesma progressao do +1/+2/+3), do DANO DA ARMA
-    slayer_dice = enchant_rules.AMMO_MAX_BONUS[max(1, min(6, tier or 1))] if slayer else 0
+    slayer_dice = enchant_rules.AMMO_MAX_BONUS[max(1, min(5, tier or 1))] if slayer else 0
 
     insumos, sale_value = enchant_rules.enchant_cost(tier)
     if is_ammo:
@@ -502,6 +504,7 @@ def start_enchant(character, item, choices, attunement, profession):
         name_element = (spell_el or s2["resist_element"] or s2["dice_element"]
                         or (elements[0] if elements else None))
     norm = {
+        "kind": kind,
         "bonus": bonus, "defensive": defensive,
         "dice": s2["dice"], "dice_element": s2["dice_element"],
         "resist": s2["resist"], "resist_element": s2["resist_element"],
