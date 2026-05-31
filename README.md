@@ -12,7 +12,7 @@ Uma conta pode ter **vários personagens**; gold e inventário pertencem ao
 ## Stack
 
 - **Flask** (app factory) + **Flask-SQLAlchemy** + **Flask-Login**
-- **SQLite** (`game.db`, gerado pelo seed — não versionado)
+- **SQLite** (`game.db`) — **já vem versionado** com uma demo pronta; recriável com `python -m seed`
 - **Jinja2** + **JavaScript puro** (`fetch`) — sem framework de front-end
 
 ## Requisitos
@@ -26,26 +26,29 @@ Uma conta pode ter **vários personagens**; gold e inventário pertencem ao
 # 1. instalar dependências
 pip install -r requirements.txt
 
-# 2. popular o banco (domínio + Wiki + 3 usuários de teste)
-#    recria game.db do zero — pare o servidor antes de rodar de novo
-python -m seed
-
-# 3. subir o servidor de desenvolvimento
+# 2. subir o servidor de desenvolvimento
 python run.py
 ```
+
+O **`game.db` já vem pronto no repositório** (domínio + Wiki + 4 usuários de teste),
+então é só subir o servidor. Se quiser **recriar o banco do zero** (apaga tudo e
+re-semeia), rode `python -m seed` com o servidor parado.
 
 Acesse **http://127.0.0.1:5000**.
 
 ## Usuários de teste
 
-Criados automaticamente pelo `python -m seed`. Cada um começa com **5000 gold** e
-uma profissão da fatia vertical (coletar → forjar → encantar):
+Já vêm prontos no `game.db` versionado (ou recriados por `python -m seed`). **A senha
+de todas as contas é `senha123`.** Os três primeiros começam com **5000 gold** e uma
+profissão da fatia vertical (coletar → forjar → encantar); o `frost` é a conta de
+**debug** (nível 20, todas as profissões, ferramentas de teste no *Configurações*):
 
-| Login        | Senha      | Personagem            | Profissão   |
-|--------------|------------|-----------------------|-------------|
-| `mineiro`    | `senha123` | Thrain Mão-de-Pedra   | minerador   |
-| `ferreiro`   | `senha123` | Durin Forjabarba      | ferreiro    |
-| `encantador` | `senha123` | Elara Tecela-Arcana   | encantador  |
+| Login        | Senha      | Personagem            | Profissão / papel              |
+|--------------|------------|-----------------------|--------------------------------|
+| `mineiro`    | `senha123` | Thrain Mão-de-Pedra   | minerador                      |
+| `ferreiro`   | `senha123` | Durin Forjabarba      | ferreiro                       |
+| `encantador` | `senha123` | Elara Tecela-Arcana   | encantador                     |
+| `frost`      | `senha123` | Frost                 | **debug** — nível 20, todas as profissões |
 
 O `mineiro` já vem com estoque inicial de materiais para testar o inventário.
 

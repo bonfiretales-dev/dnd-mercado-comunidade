@@ -1,5 +1,5 @@
-# Banco gerado pelo seed (recriavel com `python -m seed`)
-game.db
+# Banco: o game.db de demonstracao VAI versionado (pronto p/ usar sem rodar o seed).
+# Recriavel a qualquer momento com `python -m seed`.
 *.sqlite
 *.sqlite3
 
