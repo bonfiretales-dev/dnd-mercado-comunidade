@@ -61,13 +61,16 @@ Em `config.py`, `DEBUG_TIMER = True` faz cada etapa de criação levar **60 segu
 
 ## Status atual
 
-Fatia vertical em construção:
+O jogo está **jogável de ponta a ponta** (coletar → forjar → encantar → negociar):
 
-- ✅ Núcleo: contas, login, múltiplos personagens, troca de personagem ativo
-- ✅ Seed do domínio + Wiki (catálogo de itens em FTS5)
-- ✅ **Coletar** (Minerador): página da profissão, job com timer, inventário
-- 🚧 Mercado & Banco (Comprar / Banco)
-- 🚧 **Forjar** (Ferreiro) e **Encantar** (Encantador)
-- 🚧 Wiki (páginas de materiais + busca)
+- ✅ **Núcleo:** contas, login, múltiplos personagens por conta, troca de personagem ativo, atributos/proficiência e classes/conjuração (base do Escriba, com multiclasse e Marca Dracônica)
+- ✅ **Coletar:** 4 profissões de coleta (Minerador, Lenhador, Herbalista, Caçador) com trava por nível/score, rendimento por rank e timers
+- ✅ **Forjar / criar:** 8 profissões de artesão (Ferreiro, Coureiro, Alfaiate, Joalheiro, Escultor, Inventor, Alquimista, Escriba) — **101 bases** no catálogo (armas, armaduras, escudos, vestíveis, joias, focos, armas de fogo, munição, consumíveis, pergaminhos, poções) com seleção explícita dos 3 materiais
+- ✅ **Encantar:** 3 slots com sistema de pontos/teto por tier — bônus físico/mágico/CA, dados elementais, resistência, evasão, imunidade a crítico, **60 magias reais** (elemento × círculo) e atunamento
+- ✅ **Materiais:** grade cheia elemento × tier em cada profissão de coleta (**295 materiais**, todos com nome e descrição únicos)
+- ✅ **Mercado:** venda a preço de sistema, compra / quick-buy, comprar materiais, e **pedidos de compra** (quadro "procura-se" + auto-match no anúncio) com filtros por array de elementos (manufaturado) ou bônus + slots (encantado)
+- ✅ **Banco** e **Wiki** (catálogo em FTS5 com ~2.200 itens, materiais, encantamentos e "a conta" dos custos)
 
-As abas *Comprar*, *Banco* e *Wiki* ainda não estão ligadas.
+**Simplificações de MVP (ganchos para o futuro):** os *slots de corpo* dos itens são só classificação (não há mecânica de equipar na ficha); atributos/proficiência ainda não escalam o craft (variáveis prontas, não consumidas); os timers reais de 7 dias rodam em 60 s no modo debug.
+
+Referências geradas na raiz do projeto: `itens_e_encantamentos.md` (tipos × encantos × custos), `grade_elemento_tier.md` (materiais por elemento × tier × profissão), além de `materiais_gerados.md` e `espolios_caca.md`.
