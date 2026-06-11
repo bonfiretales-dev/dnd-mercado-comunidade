@@ -99,6 +99,9 @@
             {% endif %}
             {% set ench = it.enchant_summary() %}
             {% if ench %}
+            <div class="rune-sockets" style="margin-top:8px;">
+              {% for ln in ench.lines %}<span class="rune-socket" data-line="{{ ln }}"></span>{% endfor %}
+            </div>
             <div class="muted" style="font-size:0.85em;margin-top:4px;">Encantamento{% if ench.attunement %} (atunamento){% endif %} &middot; {{ ench.points }} pts:
               {% for ln in ench.lines %}<div>&bull; {{ ln }}</div>{% endfor %}
               {% if ench.flavor %}<div style="margin-top:3px;"><em>{{ ench.flavor }}</em></div>{% endif %}

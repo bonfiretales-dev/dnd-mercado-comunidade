@@ -4,12 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Mercado da Comunidade{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;700;900&family=Open+Sans:ital,wght@0,300;0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <a href="/">&#9876;&#65039; Mercado da Comunidade</a>
+      <a href="/">&#128293; Mercado da Comunidade</a>
       {% if debug_timer %}<span class="badge-debug" title="Timers de 60s">DEBUG</span>{% endif %}
     </div>
 
@@ -52,6 +55,7 @@
     {% block content %}{% endblock %}
   </main>
 
+  <script src="{{ url_for('static', filename='js/runes.js') }}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

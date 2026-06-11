@@ -42,6 +42,12 @@
     {% endif %}
   </div>
 
+  <div class="rune-preview" id="rune-preview" aria-hidden="true">
+    <span class="rune-preview-label">Runas gravadas</span>
+    <span class="rune-sockets" id="rune-preview-sockets"></span>
+    <span class="rune-preview-names" id="rune-preview-names"></span>
+  </div>
+
   <form method="post" id="enchant-form" action="{{ url_for('work.encantar', key=prof.key) }}" class="stacked">
     <input type="hidden" name="item_id" value="{{ item.id }}">
 
@@ -156,5 +162,66 @@ document.addEventListener('DOMContentLoaded', function () {
   if (btn.disabled) btn.dataset.lockdisabled = '1';
   ench();
 });
+
+/* ------------------------------------------------------------
+   Previa visual das runas (apenas decoracao).
+   Escuta os mesmos eventos de change dos selects; nao altera
+   valores de formulario nem o calculo de pontos de ench().
+   ------------------------------------------------------------ */
+(function () {
+  function socketDataFor(sel) {
+    var o = sel.options[sel.selectedIndex];
+    if (!o || !o.value) return { empty: true };
+    var v = o.value, text = o.text;
+    var label = text.split('·')[0].trim();
+    if (v.indexOf('d:') === 0 || v.indexOf('r:') === 0) {
+      return { element: v.split(':')[1], label: label };
+    }
+    if (v.indexOf('s:') === 0) {
+      var spellName = text.split('(')[0].trim();
+      return { element: v.split(':')[1], spell: spellName, label: label };
+    }
+    if (/^b\d+$/.test(v)) {
+      return { glyph: 'ᛏ', label: label }; /* Tiwaz: runa da vitoria */
+    }
+    return { spell: text, label: label };
+  }
+
+  function renderPreview() {
+    if (!window.BonfireRunes) return;
+    var form = document.getElementById('enchant-form');
+    var holder = document.getElementById('rune-preview-sockets');
+    var names = document.getElementById('rune-preview-names');
+    if (!form || !holder) return;
+    holder.innerHTML = '';
+    names.innerHTML = '';
+    form.querySelectorAll('select').forEach(function (sel) {
+      var data = socketDataFor(sel);
+      var s = document.createElement('span');
+      s.className = 'rune-socket';
+      if (!data.empty) {
+        if (data.element) s.setAttribute('data-element', data.element);
+        if (data.spell) s.setAttribute('data-spell', data.spell);
+        if (data.glyph) s.setAttribute('data-glyph', data.glyph);
+        if (data.label) {
+          s.setAttribute('data-label', data.label);
+          var n = document.createElement('span');
+          n.textContent = data.label;
+          names.appendChild(n);
+        }
+      }
+      window.BonfireRunes.renderSocket(s);
+      holder.appendChild(s);
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', renderPreview);
+  document.querySelectorAll('#enchant-form select').forEach(function (sel) {
+    sel.addEventListener('change', renderPreview);
+  });
+  var att = document.getElementById('attune');
+  if (att) att.addEventListener('change', renderPreview);
+  renderPreview();
+})();
 </script>
 {% endblock %}

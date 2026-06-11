@@ -2,8 +2,9 @@
 {% block title %}Entrar{% endblock %}
 
 {% block content %}
-<section class="card" style="max-width:420px;margin:0 auto;">
-  <h1>Entrar</h1>
+<section class="card auth-panel" style="max-width:420px;margin:0 auto;">
+  <h1 class="auth-title">Entrar</h1>
+  <p class="auth-sub">A fogueira espera por voce</p>
   <form class="stacked" method="post" action="/login">
     <label for="username">Usuario</label>
     <input id="username" name="username" autocomplete="username" autofocus required>
