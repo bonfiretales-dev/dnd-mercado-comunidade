@@ -531,6 +531,508 @@ tr:hover td { background: rgba(255, 87, 0, .05); }
   opacity: .5;
 }
 
+/* ============================================================
+   FASE 2 — UI DE JOGO (inventario, modal, bancada, leilao)
+   Camada de apresentacao pura sobre os forms existentes.
+   ============================================================ */
+
+/* ---------- Grade de inventario ---------- */
+.inv-section { margin-bottom: 10px; }
+.inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 10px;
+  margin: 12px 0 20px;
+  content-visibility: auto;
+}
+.inv-slot {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background:
+    radial-gradient(circle at 30% 25%, rgba(245, 232, 204, .05), transparent 55%),
+    linear-gradient(180deg, #1a110a, #120a05);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .65);
+  cursor: pointer;
+  padding: 7px;
+  transition: transform .12s, box-shadow .15s, border-color .15s;
+}
+.inv-slot svg { width: 100%; height: 100%; display: block; }
+.inv-slot:hover {
+  transform: translateY(-2px) scale(1.04);
+  z-index: 2;
+}
+.inv-slot:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+/* borda e brilho por raridade */
+.inv-slot.r-comum { border-color: #4a443c; }
+.inv-slot.r-incomum { border-color: rgba(127, 191, 115, .65); }
+.inv-slot.r-incomum:hover { box-shadow: inset 0 2px 8px rgba(0,0,0,.65), 0 0 14px rgba(127, 191, 115, .35); }
+.inv-slot.r-raro { border-color: rgba(111, 168, 212, .7); }
+.inv-slot.r-raro:hover { box-shadow: inset 0 2px 8px rgba(0,0,0,.65), 0 0 14px rgba(111, 168, 212, .4); }
+.inv-slot.r-muito-raro, .inv-slot.r-epico { border-color: rgba(185, 143, 217, .7); }
+.inv-slot.r-muito-raro:hover, .inv-slot.r-epico:hover { box-shadow: inset 0 2px 8px rgba(0,0,0,.65), 0 0 16px rgba(185, 143, 217, .45); }
+.inv-slot.r-lendario { border-color: rgba(255, 87, 0, .8); }
+.inv-slot.r-lendario:hover { box-shadow: inset 0 2px 8px rgba(0,0,0,.65), 0 0 18px rgba(255, 87, 0, .55); }
+.inv-slot.enchanted::after {
+  content: '';
+  position: absolute; inset: -2px;
+  border-radius: 8px;
+  pointer-events: none;
+  box-shadow: 0 0 10px rgba(255, 218, 0, .18);
+}
+
+.inv-qty {
+  position: absolute;
+  right: 3px; bottom: 2px;
+  font-size: .72rem;
+  font-weight: 700;
+  color: var(--parchment);
+  background: rgba(0, 0, 0, .72);
+  padding: 0 5px;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.inv-tier {
+  position: absolute;
+  left: 3px; top: 2px;
+  font-size: .62rem;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(0, 0, 0, .6);
+  padding: 0 4px;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* tabela legada escondida quando o grid montar */
+.inv-legacy.rpg-hidden { display: none; }
+
+/* ---------- Tooltip rapida ---------- */
+.rpg-tooltip {
+  position: fixed;
+  z-index: 200;
+  max-width: 260px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #1d130b, #0f0804);
+  border: 1px solid rgba(255, 218, 0, .35);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .8);
+  pointer-events: none;
+  font-size: .82rem;
+  line-height: 1.4;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity .12s, transform .12s;
+}
+.rpg-tooltip.show { opacity: 1; transform: translateY(0); }
+.rpg-tooltip .tt-name { font-family: var(--font-display); font-weight: 700; color: var(--parchment); }
+.rpg-tooltip .tt-sub { color: var(--muted); font-size: .74rem; }
+
+/* ---------- Painel de item / preview ---------- */
+.item-panel-backdrop {
+  position: fixed; inset: 0;
+  z-index: 90;
+  background: rgba(5, 2, 1, .6);
+  backdrop-filter: blur(2px);
+  opacity: 0;
+  transition: opacity .18s;
+}
+.item-panel-backdrop.open { opacity: 1; }
+.item-panel {
+  position: fixed;
+  top: 0; right: 0; bottom: 0;
+  z-index: 95;
+  width: min(400px, 96vw);
+  overflow-y: auto;
+  padding: 22px;
+  background:
+    linear-gradient(180deg, rgba(255, 87, 0, .05), transparent 18%),
+    linear-gradient(180deg, #1a110a, #0f0804);
+  border-left: 1px solid rgba(255, 87, 0, .3);
+  box-shadow: -18px 0 50px rgba(0, 0, 0, .7);
+  transform: translateX(102%);
+  transition: transform .22s cubic-bezier(.2, .8, .3, 1);
+}
+.item-panel.open { transform: translateX(0); }
+.item-panel .ip-close {
+  position: absolute; top: 10px; right: 12px;
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); font-size: 1.3rem; padding: 4px 8px;
+}
+.item-panel .ip-close:hover { color: var(--parchment); }
+.ip-icon {
+  width: 110px; height: 110px;
+  margin: 6px auto 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: radial-gradient(circle at 50% 30%, #241812, #0f0804);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, .7);
+}
+.ip-icon svg { width: 100%; height: 100%; }
+.ip-name {
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--parchment);
+  margin: 0 0 2px;
+}
+.ip-rarity { text-align: center; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 12px; }
+.ip-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(58, 42, 26, .5); font-size: .86rem; }
+.ip-row .k { color: var(--muted); }
+.ip-block { margin: 12px 0; font-size: .84rem; }
+.ip-block h4 {
+  font-family: var(--font-display);
+  font-size: .78rem;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--gold-soft);
+  margin: 0 0 6px;
+  border-bottom: 1px solid rgba(255, 87, 0, .2);
+  padding-bottom: 4px;
+}
+.ip-flavor { font-style: italic; color: var(--parchment-soft); }
+.ip-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.ip-actions form { margin: 0; display: flex; gap: 8px; align-items: center; }
+.ip-actions .btn { width: 100%; text-align: center; }
+.ip-actions form .btn { flex: 1; }
+.ip-actions input[type="number"] { width: 88px; }
+
+/* ---------- Modal generico ---------- */
+.rpg-modal-backdrop {
+  position: fixed; inset: 0;
+  z-index: 110;
+  background: rgba(5, 2, 1, .68);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4vh 16px;
+  opacity: 0;
+  transition: opacity .16s;
+}
+.rpg-modal-backdrop.open { opacity: 1; }
+.rpg-modal {
+  width: min(720px, 100%);
+  max-height: 88vh;
+  overflow-y: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 87, 0, .35);
+  background:
+    radial-gradient(ellipse 80% 40% at 50% 112%, rgba(255, 87, 0, .12), transparent 70%),
+    linear-gradient(180deg, #1c120a, #0e0703);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .85), 0 0 40px rgba(255, 87, 0, .1);
+  padding: 22px;
+  transform: scale(.94) translateY(10px);
+  transition: transform .18s cubic-bezier(.2, .8, .3, 1);
+}
+.rpg-modal-backdrop.open .rpg-modal { transform: scale(1) translateY(0); }
+.rpg-modal h3 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+  text-align: center;
+}
+.rpg-modal .rm-sub { text-align: center; color: var(--muted); font-size: .8rem; margin-bottom: 16px; }
+
+/* ---------- Cartas de runa (5 raridades) ---------- */
+.rune-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 12px;
+}
+.rune-card {
+  position: relative;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 50% 22%, rgba(245, 232, 204, .05), transparent 55%),
+    linear-gradient(180deg, #1c130b, #110a05);
+  padding: 14px 10px 12px;
+  text-align: center;
+  cursor: pointer;
+  transition: transform .14s, box-shadow .18s, border-color .18s;
+  overflow: hidden;
+}
+.rune-card:hover { transform: translateY(-3px); }
+.rune-card.selected { outline: 2px solid var(--gold); outline-offset: 1px; }
+.rune-card .rc-glyph {
+  font-family: var(--font-runic);
+  font-size: 2.1rem;
+  line-height: 1.15;
+  display: block;
+  color: var(--rune-color, var(--parchment-soft));
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .9), 0 0 12px color-mix(in srgb, var(--rune-color, #888) 50%, transparent);
+}
+.rune-card .rc-name { font-weight: 700; font-size: .82rem; color: var(--parchment); margin-top: 6px; line-height: 1.25; }
+.rune-card .rc-cat { font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-top: 3px; }
+.rune-card .rc-pts { font-size: .74rem; color: var(--gold); margin-top: 4px; }
+.rune-card .rc-rarity { font-size: .64rem; letter-spacing: .12em; text-transform: uppercase; margin-top: 2px; }
+
+/* comum: discreta */
+.rune-card.rar-comum .rc-glyph { text-shadow: 0 1px 0 rgba(0, 0, 0, .9); }
+.rune-card.rar-comum .rc-rarity { color: #b8b0a0; }
+/* incomum: definicao e leve luz */
+.rune-card.rar-incomum { border-color: rgba(127, 191, 115, .5); }
+.rune-card.rar-incomum .rc-rarity { color: #7fbf73; }
+.rune-card.rar-incomum:hover { box-shadow: 0 0 14px rgba(127, 191, 115, .25); }
+/* rara: brilho visivel */
+.rune-card.rar-rara { border-color: rgba(111, 168, 212, .6); box-shadow: 0 0 10px rgba(111, 168, 212, .14); }
+.rune-card.rar-rara .rc-rarity { color: #6fa8d4; }
+.rune-card.rar-rara .rc-glyph { text-shadow: 0 1px 0 rgba(0,0,0,.9), 0 0 16px color-mix(in srgb, var(--rune-color, #6fa8d4) 75%, transparent); }
+/* epica: particulas */
+.rune-card.rar-epica { border-color: rgba(185, 143, 217, .65); box-shadow: 0 0 14px rgba(185, 143, 217, .2); }
+.rune-card.rar-epica .rc-rarity { color: #b98fd9; }
+.rune-card.rar-epica::before, .rune-card.rar-epica::after {
+  content: '';
+  position: absolute;
+  width: 3px; height: 3px;
+  border-radius: 50%;
+  background: var(--rune-color, #b98fd9);
+  opacity: .8;
+  animation: particle-drift 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+.rune-card.rar-epica::before { left: 18%; bottom: 12%; }
+.rune-card.rar-epica::after { right: 16%; bottom: 20%; animation-delay: 1.4s; }
+/* lendaria: aura e presenca */
+.rune-card.rar-lendaria {
+  border-color: rgba(255, 87, 0, .75);
+  box-shadow: 0 0 18px rgba(255, 87, 0, .3), inset 0 0 22px rgba(255, 87, 0, .08);
+  animation: legendary-aura 2.6s ease-in-out infinite;
+}
+.rune-card.rar-lendaria .rc-rarity { color: var(--ember); }
+.rune-card.rar-lendaria .rc-glyph {
+  font-size: 2.35rem;
+  text-shadow: 0 1px 0 rgba(0,0,0,.9), 0 0 18px color-mix(in srgb, var(--rune-color, #ff5700) 85%, transparent), 0 0 34px rgba(255, 218, 0, .35);
+}
+.rune-card.rar-lendaria::before, .rune-card.rar-lendaria::after {
+  content: '';
+  position: absolute;
+  width: 3px; height: 3px;
+  border-radius: 50%;
+  background: var(--gold);
+  opacity: .85;
+  animation: particle-drift 2.6s ease-in-out infinite;
+  pointer-events: none;
+}
+.rune-card.rar-lendaria::before { left: 14%; bottom: 10%; }
+.rune-card.rar-lendaria::after { right: 12%; bottom: 16%; animation-delay: 1.1s; }
+.rune-card.disabled { opacity: .38; cursor: not-allowed; filter: grayscale(.4); }
+
+/* botao que abre o modal de runas */
+.rune-pick-btn { margin: 6px 0 2px; }
+
+/* ---------- Bancada de crafting ---------- */
+.bench {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+  padding: 22px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(ellipse 70% 80% at 50% 115%, rgba(255, 87, 0, .14), transparent 70%),
+    linear-gradient(180deg, #171009, #0d0703);
+  box-shadow: inset 0 2px 12px rgba(0, 0, 0, .7);
+}
+.bench-mats { display: flex; gap: 14px; }
+.bench-slot {
+  width: 76px;
+  text-align: center;
+}
+.bench-slot .bs-icon {
+  width: 68px; height: 68px;
+  margin: 0 auto;
+  padding: 8px;
+  border-radius: 50%;
+  border: 2px dashed rgba(245, 232, 204, .22);
+  background: radial-gradient(circle, #0a0503 40%, #1c1209 100%);
+  box-shadow: inset 0 3px 9px rgba(0, 0, 0, .8);
+  transition: border-color .2s, box-shadow .2s, transform .6s;
+}
+.bench-slot.filled .bs-icon { border-style: solid; border-color: rgba(255, 218, 0, .4); }
+.bench-slot .bs-icon svg { width: 100%; height: 100%; }
+.bench-slot .bs-label { font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.bench-slot .bs-need { font-size: .7rem; color: var(--parchment-soft); }
+.bench-arrow {
+  font-size: 1.5rem;
+  color: var(--ember);
+  text-shadow: 0 0 12px rgba(255, 87, 0, .6);
+}
+.bench-result { text-align: center; }
+.bench-result .bs-icon {
+  width: 92px; height: 92px;
+  margin: 0 auto;
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 87, 0, .4);
+  background: radial-gradient(circle at 50% 30%, #241812, #0d0703);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, .7), 0 0 16px rgba(255, 87, 0, .12);
+  transition: box-shadow .3s;
+}
+.bench-result .bs-icon svg { width: 100%; height: 100%; }
+.bench-result .bs-label { font-family: var(--font-display); font-size: .82rem; color: var(--parchment); margin-top: 6px; }
+
+/* animacao de fusao no submit */
+.bench.fusing .bench-mats .bs-icon {
+  animation: fuse-in .7s ease-in forwards;
+}
+.bench.fusing .bench-result .bs-icon {
+  animation: fuse-out .7s ease-out .15s forwards;
+}
+
+/* ---------- Vitrine de equipamento (paper-doll) ---------- */
+.equip-wrap { margin: 18px 0 26px; }
+.equip-head { display: flex; align-items: baseline; gap: 10px; }
+.equip-head .eh-note { font-size: .7rem; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; }
+.equip-doll {
+  display: grid;
+  grid-template-areas:
+    'ombros cabeca amuleto'
+    'armap peitoral armas'
+    'luvas calcas escudo'
+    'anel1 botas anel2'
+    'artefato . .'
+    ;
+  grid-template-columns: repeat(3, 84px);
+  gap: 10px;
+  justify-content: center;
+  margin: 14px auto;
+  padding: 18px;
+  max-width: 360px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(ellipse 60% 70% at 50% 50%, rgba(255, 87, 0, .06), transparent 75%),
+    linear-gradient(180deg, #160e08, #0d0703);
+}
+.equip-slot {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 2px dashed rgba(245, 232, 204, .18);
+  background: radial-gradient(circle, #0a0503 40%, #160e08 100%);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, .75);
+  padding: 8px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.equip-slot svg { width: 100%; height: 100%; }
+.equip-slot .es-label {
+  position: absolute;
+  left: 0; right: 0; bottom: -16px;
+  text-align: center;
+  font-size: .58rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  pointer-events: none;
+}
+.equip-slot.filled { border-style: solid; border-color: rgba(255, 218, 0, .45); cursor: pointer; }
+.equip-slot.dragover { border-color: var(--ember); box-shadow: inset 0 2px 8px rgba(0,0,0,.75), 0 0 16px rgba(255, 87, 0, .4); }
+.equip-slot.flash { animation: equip-flash .55s ease-out; }
+.inv-slot.dragging { opacity: .45; }
+
+/* ---------- Mercado: casa de leiloes ---------- */
+.market-sort { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+.market-sort .ms-label { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+table.market-cards { border-collapse: separate; }
+table.market-cards thead { display: none; }
+table.market-cards tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
+  gap: 12px;
+}
+table.market-cards tbody tr {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  grid-template-rows: auto auto auto;
+  gap: 4px 12px;
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 18% 20%, rgba(245, 232, 204, .04), transparent 50%),
+    linear-gradient(180deg, #1a110a, #110a05);
+  box-shadow: var(--shadow);
+  transition: transform .14s, box-shadow .18s, border-color .18s;
+  cursor: pointer;
+}
+table.market-cards tbody tr:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 218, 0, .4);
+  box-shadow: var(--shadow), 0 0 16px rgba(255, 87, 0, .12);
+}
+table.market-cards tbody tr:hover td { background: transparent; }
+table.market-cards td { border: none; padding: 0; display: block; }
+table.market-cards .mc-iconcell { grid-row: 1 / span 3; align-self: start; }
+table.market-cards .mc-icon { width: 64px; height: 64px; padding: 6px; border-radius: 8px; border: 1px solid var(--border); background: radial-gradient(circle, #0d0703, #1a110a); }
+table.market-cards .mc-icon svg { width: 100%; height: 100%; }
+table.market-cards td:nth-child(2) { font-family: var(--font-display); font-weight: 700; color: var(--parchment); }
+table.market-cards td:nth-child(2) .muted { font-family: var(--font-body); font-weight: 400; }
+table.market-cards td:nth-child(4):not(:empty)::before { content: 'Tier '; color: var(--muted); font-size: .72rem; }
+table.market-cards td:nth-child(6)::before { content: 'Qtd '; color: var(--muted); font-size: .72rem; }
+table.market-cards td:nth-child(7)::before { content: 'Preco un. '; color: var(--muted); font-size: .72rem; }
+table.market-cards td:nth-child(8)::before { content: 'Total '; color: var(--muted); font-size: .72rem; }
+table.market-cards td:nth-child(9)::before { content: 'Vendedor '; color: var(--muted); font-size: .72rem; }
+table.market-cards td:nth-child(10) { margin-top: 6px; }
+
+/* ---------- Animacoes ---------- */
+@keyframes particle-drift {
+  0% { transform: translateY(0); opacity: 0; }
+  20% { opacity: .85; }
+  100% { transform: translateY(-34px); opacity: 0; }
+}
+@keyframes legendary-aura {
+  0%, 100% { box-shadow: 0 0 14px rgba(255, 87, 0, .25), inset 0 0 18px rgba(255, 87, 0, .06); }
+  50% { box-shadow: 0 0 26px rgba(255, 87, 0, .45), inset 0 0 26px rgba(255, 87, 0, .12); }
+}
+@keyframes equip-flash {
+  0% { box-shadow: 0 0 0 rgba(255, 218, 0, 0); }
+  35% { box-shadow: 0 0 26px rgba(255, 218, 0, .8); }
+  100% { box-shadow: 0 0 0 rgba(255, 218, 0, 0); }
+}
+@keyframes fuse-in {
+  60% { transform: scale(.55); opacity: .85; filter: brightness(1.7); }
+  100% { transform: scale(.2); opacity: 0; filter: brightness(2.4); }
+}
+@keyframes fuse-out {
+  0% { box-shadow: inset 0 2px 10px rgba(0,0,0,.7), 0 0 16px rgba(255,87,0,.12); }
+  60% { box-shadow: 0 0 44px rgba(255, 218, 0, .85), 0 0 80px rgba(255, 87, 0, .5); transform: scale(1.12); }
+  100% { box-shadow: 0 0 22px rgba(255, 87, 0, .4); transform: scale(1); }
+}
+@keyframes reward-pop {
+  0% { transform: scale(.7); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 640px) {
+  .topbar { gap: 8px; padding: 10px 12px; }
+  .tabs { flex-wrap: wrap; margin-left: 0; gap: 3px; }
+  .tabs a { padding: 6px 9px; font-size: .68rem; letter-spacing: .06em; }
+  .user-box { gap: 8px; font-size: .85rem; }
+  .inv-grid { grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 8px; }
+  .item-panel { width: 100vw; top: auto; height: 82vh; border-left: none; border-top: 1px solid rgba(255, 87, 0, .35); transform: translateY(104%); border-radius: 14px 14px 0 0; }
+  .item-panel.open { transform: translateY(0); }
+  .equip-doll { grid-template-columns: repeat(3, 72px); }
+  .rune-grid { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
+  .bench { gap: 10px; }
+  .bench-slot { width: 62px; }
+  .bench-slot .bs-icon { width: 56px; height: 56px; }
+  .bench-result .bs-icon { width: 72px; height: 72px; }
+}
+
 /* painel de login (portao da fortaleza) */
 .auth-panel {
   margin-top: 6vh;

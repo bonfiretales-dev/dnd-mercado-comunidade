@@ -69,17 +69,24 @@
     </div>
 
     {% if offers %}
-    <table id="offers-table">
+    <div class="market-sort">
+      <span class="ms-label">Ordenar por</span>
+      <button class="btn btn-sm" type="button" data-sort="price">Preco</button>
+      <button class="btn btn-sm" type="button" data-sort="tier">Tier</button>
+      <button class="btn btn-sm" type="button" data-sort="name">Nome</button>
+    </div>
+    <table id="offers-table" class="market-cards">
       <thead>
-        <tr><th>Bem</th><th>Tipo</th><th>Tier</th><th>Elemento</th><th>Qtd</th><th>Preco un.</th><th>Total</th><th>Vendedor</th><th>Comprar</th></tr>
+        <tr><th></th><th>Bem</th><th>Tipo</th><th>Tier</th><th>Elemento</th><th>Qtd</th><th>Preco un.</th><th>Total</th><th>Vendedor</th><th>Comprar</th></tr>
       </thead>
       <tbody>
         {% for o in offers %}
-        <tr data-name="{{ o.search }}" data-tier="{{ o.tier }}" data-type="{{ o.type_label }}" data-slot="{{ o.slot }}"
+        <tr data-name="{{ o.search }}" data-title="{{ o.name }}" data-price="{{ o.unit_price }}" data-qty="{{ o.listing.quantity }}" data-tier="{{ o.tier }}" data-type="{{ o.type_label }}" data-slot="{{ o.slot }}"
             data-elements="{% if o.elements %}{{ o.elements|join(',') }}{% elif o.element != 'Normal' %}{{ o.element }}{% endif %}"
             data-bonus="{{ o.enchant_slots.bonus if o.enchant_slots else 0 }}"
             data-s2type="{{ o.enchant_slots.slot2.tipo if (o.enchant_slots and o.enchant_slots.slot2) else '' }}"
             data-s3elem="{{ o.enchant_slots.slot3.element if (o.enchant_slots and o.enchant_slots.slot3) else '' }}">
+          <td class="mc-iconcell"><div class="mc-icon"></div></td>
           <td>{{ o.name }}{{ good_detail(o) }}</td>
           <td><span class="chip">{{ o.type_label }}</span></td>
           <td>{{ o.tier or '&mdash;'|safe }}</td>
@@ -343,5 +350,78 @@ document.addEventListener('DOMContentLoaded', function () {
   mkProf();
   poKind();
 });
+
+/* ------------------------------------------------------------
+   Casa de leiloes (apresentacao pura):
+   icones nos cards, ordenacao client-side e preview do item.
+   mkFilter/mkTab e os forms de compra continuam intactos.
+   ------------------------------------------------------------ */
+(function () {
+  function rows() { return Array.prototype.slice.call(document.querySelectorAll('#offers-table tbody tr')); }
+
+  function specFromRow(tr) {
+    var d = tr.dataset;
+    var kindMap = { 'material': 'material', 'Manufaturado': 'arma', 'Encantado': 'arma' };
+    var detail = tr.querySelector('td:nth-child(2) .muted');
+    return {
+      name: d.title || d.name,
+      kind: d.type === 'material' ? 'material' : (d.slot && d.slot !== 'Empunhadura' ? 'armadura' : (kindMap[d.type] || 'item')),
+      family: d.title || '',
+      slot: d.slot || '',
+      rarity: '',
+      tier: d.tier || '',
+      elements: (d.elements || '').split(',').filter(Boolean),
+      qty: parseInt(d.qty || '1', 10),
+      value: d.price || '',
+      damage: '', props: '',
+      effect: detail ? detail.textContent.trim() : '',
+      madeOf: [],
+      enchant: d.type === 'Encantado' && detail ? {
+        lines: detail.textContent.split(':').slice(1).join(':').split(';').map(function (s) { return s.trim(); }).filter(Boolean),
+        flavor: '', attunement: detail.textContent.indexOf('(atunamento)') >= 0, level: '0'
+      } : null,
+      row: tr
+    };
+  }
+
+  function fillIcons() {
+    if (!window.BonfireIcons) return;
+    rows().forEach(function (tr) {
+      var holder = tr.querySelector('.mc-icon');
+      if (holder && !holder.firstChild) holder.innerHTML = window.BonfireIcons.makeIcon(specFromRow(tr));
+    });
+  }
+
+  /* ordenacao por preco / tier / nome (so reordena os tr) */
+  var sortDir = {};
+  document.querySelectorAll('.market-sort [data-sort]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.dataset.sort;
+      sortDir[key] = !sortDir[key];
+      var dir = sortDir[key] ? 1 : -1;
+      var tbody = document.querySelector('#offers-table tbody');
+      rows().sort(function (a, b) {
+        var va, vb;
+        if (key === 'price') { va = parseInt(a.dataset.price || '0', 10); vb = parseInt(b.dataset.price || '0', 10); }
+        else if (key === 'tier') { va = parseInt(a.dataset.tier || '0', 10); vb = parseInt(b.dataset.tier || '0', 10); }
+        else { va = a.dataset.name || ''; vb = b.dataset.name || ''; }
+        return (va > vb ? 1 : va < vb ? -1 : 0) * dir;
+      }).forEach(function (tr) { tbody.appendChild(tr); });
+      btn.textContent = btn.textContent.replace(/ [↑↓]$/, '') + (sortDir[key] ? ' ↑' : ' ↓');
+    });
+  });
+
+  /* clique no card abre o preview (forms de compra movidos pro painel) */
+  document.querySelectorAll('#offers-table tbody tr').forEach(function (tr) {
+    tr.addEventListener('click', function (ev) {
+      if (ev.target.closest('form') || ev.target.closest('button') || ev.target.closest('a')) return;
+      if (window.BonfireRpgUI) window.BonfireRpgUI.openPanel(specFromRow(tr));
+    });
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fillIcons);
+  else fillIcons();
+  document.addEventListener('DOMContentLoaded', fillIcons);
+})();
 </script>
 {% endblock %}

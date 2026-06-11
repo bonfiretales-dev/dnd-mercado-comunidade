@@ -26,6 +26,25 @@
   {% set role_field = {"neutro": "neutral_id", "especifico": "specific_id", "reagente": "reagent_id"} %}
   {% set ns = namespace(blocked=false) %}
 
+  <div class="bench" id="bench" data-base-name="{{ base.name }}" data-base-kind="{{ base.kind }}">
+    <div class="bench-mats">
+      {% for role in ["neutro", "especifico", "reagente"] %}
+      {% if needs[role] and needs[role] > 0 %}
+      <div class="bench-slot" data-bench-role="{{ role }}">
+        <div class="bs-icon"></div>
+        <div class="bs-label">{{ role_labels[role] }}</div>
+        <div class="bs-need">precisa {{ needs[role] }}</div>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+    <div class="bench-arrow">➤</div>
+    <div class="bench-result">
+      <div class="bs-icon" id="bench-result-icon"></div>
+      <div class="bs-label">{{ base.name }}</div>
+    </div>
+  </div>
+
   <form method="post" action="{{ url_for('work.forjar', key=prof.key) }}" class="stacked">
     <input type="hidden" name="base_template_id" value="{{ base.id }}">
     <input type="hidden" name="tier" value="{{ tier }}">
@@ -86,6 +105,82 @@
     {% if ns.blocked and not active_job %}<p class="muted">Falta material elegivel em algum papel &mdash; complete o estoque para forjar.</p>{% endif %}
   </form>
 </section>
+
+<script>
+/* ------------------------------------------------------------
+   Bancada visual: espelha os selects de material nos slots da
+   bancada e roda a animacao de fusao antes do submit real.
+   Nenhum name/value e alterado; o POST e identico.
+   ------------------------------------------------------------ */
+(function () {
+  function initBench() {
+  var bench = document.getElementById('bench');
+  if (!bench || !window.BonfireIcons) return;
+
+  var ROLE_SEL = { neutro: 'sel_neutro', especifico: 'sel_especifico', reagente: 'sel_reagente' };
+
+  function updateSlot(role) {
+    var slotEl = bench.querySelector('[data-bench-role="' + role + '"]');
+    var sel = document.getElementById(ROLE_SEL[role]);
+    if (!slotEl) return;
+    var iconEl = slotEl.querySelector('.bs-icon');
+    var opt = sel && sel.options[sel.selectedIndex];
+    if (!opt || !opt.value || opt.disabled) {
+      iconEl.innerHTML = '';
+      slotEl.classList.remove('filled');
+      return;
+    }
+    var name = opt.text.split('(')[0].split('—')[0].trim();
+    iconEl.innerHTML = window.BonfireIcons.makeIcon({
+      name: name, kind: 'material',
+      elements: [opt.getAttribute('data-element') || 'Normal']
+    });
+    slotEl.classList.add('filled');
+  }
+
+  function updateResult() {
+    var iconEl = document.getElementById('bench-result-icon');
+    var els = [];
+    Object.keys(ROLE_SEL).forEach(function (role) {
+      var sel = document.getElementById(ROLE_SEL[role]);
+      var opt = sel && sel.options[sel.selectedIndex];
+      var e = opt && opt.getAttribute('data-element');
+      if (e && e !== 'Normal') els.push(e);
+    });
+    iconEl.innerHTML = window.BonfireIcons.makeIcon({
+      name: bench.dataset.baseName,
+      family: bench.dataset.baseName,
+      kind: bench.dataset.baseKind,
+      elements: els
+    });
+  }
+
+  Object.keys(ROLE_SEL).forEach(function (role) {
+    var sel = document.getElementById(ROLE_SEL[role]);
+    if (sel) sel.addEventListener('change', function () { updateSlot(role); updateResult(); });
+    updateSlot(role);
+  });
+  updateResult();
+
+  /* fusao: anima e entao submete o MESMO form */
+  var form = document.querySelector('form[action*="forjar"]');
+  if (form) {
+    var fused = false;
+    form.addEventListener('submit', function (ev) {
+      if (fused) return;            /* segunda passagem: deixa ir */
+      ev.preventDefault();
+      fused = true;
+      var btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      bench.classList.add('fusing');
+      setTimeout(function () { form.submit(); }, 750);
+    });
+  }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBench);
+  else initBench();
+})();
+</script>
 
 {% if base.kind in ["bomba", "granada"] %}
 <script>

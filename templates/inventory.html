@@ -6,15 +6,26 @@
   <h1>Inventario de {{ char.name }}</h1>
   <p class="lead">Tudo o que voce possui em um lugar so. Anuncie no mercado ao preco do sistema.</p>
 
+  <div class="equip-host"></div>
+
   <h2>Materia-prima (RAW)</h2>
   {% if inv.raw %}
+    <div class="inv-legacy">
     <table>
       <thead>
         <tr><th>Material</th><th>Elemento</th><th>Raridade</th><th>Tier</th><th>Qtd</th><th>Preco un.</th><th>Vender</th></tr>
       </thead>
       <tbody>
         {% for r in inv.raw %}
-        <tr>
+        <tr class="inv-data"
+            data-kind="material"
+            data-name="{{ r.material.name }}"
+            data-elements="{{ r.material.element.name if r.material.element else '' }}"
+            data-rarity="{{ r.material.rarity or '' }}"
+            data-tier="{{ r.material.tier or '' }}"
+            data-qty="{{ r.quantity }}"
+            data-value="{{ r.material.buy_price or r.material.sell_price or 1 }}"
+            data-effect="{{ r.material.weapon_effect or r.material.armor_effect or '' }}">
           <td>{{ r.material.name }}</td>
           <td>{% if r.material.element %}<span class="elem-tag">{{ r.material.element.name }}</span>{% else %}&mdash;{% endif %}</td>
           <td><span class="rarity-{{ (r.material.rarity or '')|replace(' ', '-') }}">{{ r.material.rarity or '&mdash;'|safe }}</span></td>
@@ -33,21 +44,34 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p class="muted">Sem materia-prima. Colete materiais na aba Trabalhar.</p>
   {% endif %}
 
   <h2>Manufaturados</h2>
   {% if inv.manufaturados %}
+    <div class="inv-legacy">
     <table>
       <thead>
         <tr><th>Item</th><th>Dano / CA</th><th>Propriedades</th><th>Tier</th><th>Familia</th><th>Vender</th></tr>
       </thead>
       <tbody>
         {% for it in inv.manufaturados %}
-        <tr>
+        {% set made = it.made_of() %}
+        <tr class="inv-data"
+            data-kind="{{ it.base_template.kind if it.base_template else 'item' }}"
+            data-name="{{ it.name_generated }}"
+            data-family="{{ it.base_template.name if it.base_template else '' }}"
+            data-slot="{{ it.base_template.slot if it.base_template else '' }}"
+            data-tier="{{ it.tier or '' }}"
+            data-qty="{{ it.quantity or 1 }}"
+            data-value="{{ it.gold_value }}"
+            data-damage="{% if it.base_template and it.base_template.damage %}{{ it.base_template.damage }} {{ it.base_template.damage_type or '' }}{% elif it.base_template and it.base_template.armor_class %}CA {{ it.base_template.armor_class }}{% endif %}"
+            data-props="{{ (it.base_template.properties if it.base_template else '') or '' }}"
+            data-elements="{% if made %}{% for p in made %}{% if p.element %}{{ p.element }},{% endif %}{% endfor %}{% endif %}"
+            data-madeof="{% if made %}{% for p in made %}{{ p.name }}§{{ p.role }}§{{ p.element or '' }}§{{ p.affinity or '' }}§{{ p.effect or '' }}{% if not loop.last %};;{% endif %}{% endfor %}{% endif %}">
           <td>{{ it.name_generated }}{% if it.base_template and it.base_template.slot %} <span class="chip">{{ it.base_template.slot }}</span>{% endif %}
-            {% set made = it.made_of() %}
             {% if made %}
             <div class="muted" style="font-size:0.85em;margin-top:4px;">Feito de:
               {% for p in made %}
@@ -75,21 +99,40 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p class="muted">Nenhum item forjado. Forje bases na aba Trabalhar (Ferreiro).</p>
   {% endif %}
 
   <h2>Encantados</h2>
   {% if inv.encantados %}
+    <div class="inv-legacy">
     <table>
       <thead>
         <tr><th>Item</th><th>Encanto</th><th>Nivel</th><th>Tier</th><th>Vender</th></tr>
       </thead>
       <tbody>
         {% for it in inv.encantados %}
-        <tr>
+        {% set made = it.made_of() %}
+        {% set ench = it.enchant_summary() %}
+        <tr class="inv-data"
+            data-kind="{{ it.base_template.kind if it.base_template else 'item' }}"
+            data-name="{{ it.name_generated }}"
+            data-family="{{ it.base_template.name if it.base_template else '' }}"
+            data-slot="{{ it.base_template.slot if it.base_template else '' }}"
+            data-tier="{{ it.tier or '' }}"
+            data-qty="{{ it.quantity or 1 }}"
+            data-value="{{ it.gold_value }}"
+            data-damage="{% if it.base_template and it.base_template.damage %}{{ it.base_template.damage }} {{ it.base_template.damage_type or '' }}{% elif it.base_template and it.base_template.armor_class %}CA {{ it.base_template.armor_class }}{% endif %}"
+            data-props="{{ (it.base_template.properties if it.base_template else '') or '' }}"
+            data-elements="{% if made %}{% for p in made %}{% if p.element %}{{ p.element }},{% endif %}{% endfor %}{% endif %}"
+            data-madeof="{% if made %}{% for p in made %}{{ p.name }}§{{ p.role }}§{{ p.element or '' }}§{{ p.affinity or '' }}§{{ p.effect or '' }}{% if not loop.last %};;{% endif %}{% endfor %}{% endif %}"
+            data-ench-lines="{{ ench.lines|join(';;') if ench else '' }}"
+            data-ench-flavor="{{ (ench.flavor or '') if ench else '' }}"
+            data-ench-attune="{{ '1' if ench and ench.attunement else '0' }}"
+            data-ench-level="{{ it.enchant_level or 0 }}"
+            data-ench-name="{{ it.enchantment.name if it.enchantment else '' }}">
           <td>{{ it.name_generated }}{% if it.base_template and it.base_template.slot %} <span class="chip">{{ it.base_template.slot }}</span>{% endif %}
-            {% set made = it.made_of() %}
             {% if made %}
             <div class="muted" style="font-size:0.85em;margin-top:4px;">Feito de:
               {% for p in made %}
@@ -97,7 +140,6 @@
               {% endfor %}
             </div>
             {% endif %}
-            {% set ench = it.enchant_summary() %}
             {% if ench %}
             <div class="rune-sockets" style="margin-top:8px;">
               {% for ln in ench.lines %}<span class="rune-socket" data-line="{{ ln }}"></span>{% endfor %}
@@ -122,23 +164,35 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p class="muted">Nenhum item encantado. (Encantar chega na Fase G.)</p>
   {% endif %}
 
   <h2>Consumiveis</h2>
   {% if inv.consumiveis %}
+    <div class="inv-legacy">
     <table>
       <thead>
         <tr><th>Item</th><th>Qtd</th><th>Tier</th><th>Dano</th><th>Efeito / Area</th><th>Vender</th></tr>
       </thead>
       <tbody>
         {% for it in inv.consumiveis %}
-        <tr>
+        {% set dmg = it.consumable_damage() %}
+        <tr class="inv-data"
+            data-kind="{{ it.base_template.kind if it.base_template else 'consumivel' }}"
+            data-name="{{ it.name_generated }}"
+            data-family="{{ it.base_template.name if it.base_template else '' }}"
+            data-tier="{{ it.tier or '' }}"
+            data-qty="{{ it.quantity or 1 }}"
+            data-value="{{ it.gold_value }}"
+            data-damage="{{ dmg or '' }}"
+            data-props="{{ (it.base_template.properties if it.base_template else '') or '' }}"
+            data-ench-level="{{ it.enchant_level or 0 }}">
           <td><strong>{{ it.name_generated }}</strong>{% if it.enchant_level %} <span class="chip">+{{ it.enchant_level }}</span>{% endif %}</td>
           <td>{{ it.quantity or 1 }}</td>
           <td>{{ it.tier or '&mdash;'|safe }}</td>
-          <td>{% set dmg = it.consumable_damage() %}{% if dmg %}<strong>{{ dmg }}</strong>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+          <td>{% if dmg %}<strong>{{ dmg }}</strong>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
           <td class="muted">{{ (it.base_template.properties if it.base_template else '') or '&mdash;'|safe }}</td>
           <td>
             <form method="post" action="{{ url_for('inventory.vender') }}">
@@ -151,6 +205,7 @@
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p class="muted">Nenhum consumivel. O Inventor forja bombas, municao e granadas.</p>
   {% endif %}

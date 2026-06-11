@@ -223,5 +223,143 @@ document.addEventListener('DOMContentLoaded', function () {
   if (att) att.addEventListener('change', renderPreview);
   renderPreview();
 })();
+
+/* ------------------------------------------------------------
+   Modal de runas (apresentacao pura, estilo Diablo).
+   As cartas apenas escolhem a opcao do select original e
+   disparam o mesmo evento change: ench() segue sendo a unica
+   fonte de calculo de pontos.
+   ------------------------------------------------------------ */
+(function () {
+  var SLOT_TITLES = { slot1: 'Runas de Bonus', slot2: 'Runas de Dano e Protecao', spell: 'Runas de Magia', slayer: 'Runas Matadoras' };
+
+  function slugEl(v) {
+    return (window.BonfireRunes ? window.BonfireRunes.slugify(v) : String(v).toLowerCase());
+  }
+
+  function cardData(opt, selName) {
+    var v = opt.value, text = opt.text;
+    var pts = parseInt(opt.dataset.pts || '0', 10);
+    var name = text.split('·')[0].trim();
+    var d = { value: v, name: name, pts: pts, disabled: opt.disabled, element: null, glyph: 'ᛜ', category: '', rarity: 'comum' };
+    if (!v) { d.name = 'Nenhuma'; d.category = 'remover runa'; d.glyph = '✕'; return d; }
+    if (/^b\d+$/.test(v)) {
+      d.category = 'Bonus'; d.glyph = 'ᛏ';
+      var n = parseInt(v.substring(1), 10);
+      d.rarity = n >= 3 ? 'epica' : (n === 2 ? 'rara' : 'incomum');
+    } else if (v.indexOf('d:') === 0) {
+      var parts = v.split(':');
+      d.element = parts[1]; d.category = 'Dano';
+      d.glyph = window.BonfireRunes ? (window.BonfireRunes.runeFor(parts[1]) || {}).glyph : 'ᚲ';
+      var nd = parseInt(parts[2], 10);
+      d.rarity = nd >= 3 ? 'epica' : (nd === 2 ? 'rara' : 'incomum');
+    } else if (v.indexOf('r:') === 0) {
+      d.element = v.split(':')[1]; d.category = 'Resistencia'; d.rarity = 'rara';
+      d.glyph = window.BonfireRunes ? (window.BonfireRunes.runeFor(d.element) || {}).glyph : 'ᛉ';
+    } else if (v.indexOf('s:') === 0) {
+      var sp = v.split(':');
+      d.element = sp[1]; d.category = 'Magia';
+      var circle = parseInt(sp[2], 10);
+      d.rarity = circle >= 5 ? 'lendaria' : (circle >= 4 ? 'epica' : (circle >= 2 ? 'rara' : (circle >= 1 ? 'incomum' : 'comum')));
+      var spellName = text.split('(')[0].trim();
+      d.name = spellName;
+      d.glyph = window.BonfireRunes ? window.BonfireRunes.hashRune(spellName) : 'ᚱ';
+    } else {
+      d.category = 'Efeito'; d.rarity = 'rara';
+      d.glyph = window.BonfireRunes ? window.BonfireRunes.hashRune(name) : 'ᚹ';
+    }
+    return d;
+  }
+
+  var modalBack = null;
+
+  function closeModal(immediate) {
+    if (modalBack) {
+      modalBack.classList.remove('open');
+      var mb = modalBack;
+      if (immediate) { if (mb.parentElement) mb.parentElement.removeChild(mb); }
+      else setTimeout(function () { if (mb.parentElement) mb.parentElement.removeChild(mb); }, 180);
+      modalBack = null;
+    }
+  }
+
+  function openModal(sel) {
+    closeModal(true);
+    modalBack = document.createElement('div');
+    modalBack.className = 'rpg-modal-backdrop';
+    var modal = document.createElement('div');
+    modal.className = 'rpg-modal';
+    var h = document.createElement('h3');
+    h.textContent = SLOT_TITLES[sel.name] || 'Runas';
+    modal.appendChild(h);
+    var sub = document.createElement('div');
+    sub.className = 'rm-sub';
+    sub.textContent = 'Escolha a runa a gravar. O custo em pontos respeita o teto da raridade.';
+    modal.appendChild(sub);
+
+    var grid = document.createElement('div');
+    grid.className = 'rune-grid';
+    Array.prototype.forEach.call(sel.options, function (opt) {
+      var d = cardData(opt, sel.name);
+      var card = document.createElement('div');
+      card.className = 'rune-card rar-' + d.rarity + (d.disabled ? ' disabled' : '');
+      if (d.element) card.classList.add('elem-' + slugEl(d.element));
+      if (sel.value === d.value) card.classList.add('selected');
+      card.setAttribute('role', 'button');
+      card.tabIndex = d.disabled ? -1 : 0;
+
+      var g = document.createElement('span');
+      g.className = 'rc-glyph';
+      g.textContent = d.glyph;
+      card.appendChild(g);
+      var nm = document.createElement('div');
+      nm.className = 'rc-name';
+      nm.textContent = d.name;
+      card.appendChild(nm);
+      var cat = document.createElement('div');
+      cat.className = 'rc-cat';
+      cat.textContent = d.category + (d.element ? ' · ' + d.element : '');
+      card.appendChild(cat);
+      if (d.value) {
+        var pts = document.createElement('div');
+        pts.className = 'rc-pts';
+        pts.textContent = d.pts + ' pts';
+        card.appendChild(pts);
+        var rr = document.createElement('div');
+        rr.className = 'rc-rarity';
+        rr.textContent = d.rarity;
+        card.appendChild(rr);
+      }
+
+      function choose() {
+        if (d.disabled) return;
+        sel.value = d.value;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        closeModal();
+      }
+      card.addEventListener('click', choose);
+      card.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); choose(); } });
+      grid.appendChild(card);
+    });
+    modal.appendChild(grid);
+    modalBack.appendChild(modal);
+    modalBack.addEventListener('click', function (ev) { if (ev.target === modalBack) closeModal(); });
+    document.body.appendChild(modalBack);
+    void modalBack.offsetWidth;
+    modalBack.classList.add('open');
+  }
+
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeModal(); });
+
+  /* um botao "Escolher runa" ao lado de cada select do form */
+  document.querySelectorAll('#enchant-form select').forEach(function (sel) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn btn-sm rune-pick-btn';
+    btn.textContent = '◈ Escolher runa';
+    btn.addEventListener('click', function () { openModal(sel); });
+    sel.parentElement.insertBefore(btn, sel.nextSibling);
+  });
+})();
 </script>
 {% endblock %}
